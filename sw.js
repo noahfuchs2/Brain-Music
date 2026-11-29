@@ -3,15 +3,15 @@
    im Hintergrund revalidieren und Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v12';
+const VERSION = 'brain-music-v13';
 let cacheRef = null;
 const getCache = () => cacheRef || (cacheRef = caches.open(VERSION));
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=12',
-    './script.js?v=12',
+    './styles.css?v=13',
+    './script.js?v=13',
     './manifest.json',
     './assets/icons/favicon.ico',
     './assets/icons/icon-512.png',
@@ -133,8 +133,8 @@ self.addEventListener('fetch', (event) => {
         const cacheKey = request.mode === 'navigate' ? './index.html' : request;
         event.respondWith((async () => {
             const cache = await getCache();
-            const cached = (await cache.match(cacheKey)) ||
-                (request.mode === 'navigate' ? await cache.match('./') : null);
+            const cached = (await cache.match(cacheKey, { ignoreVary: true })) ||
+                (request.mode === 'navigate' ? await cache.match('./', { ignoreVary: true, ignoreSearch: true }) : null);
 
             if (cached) {
                 const cachedCopy = request.mode === 'navigate' ? cached.clone() : null;
@@ -150,7 +150,7 @@ self.addEventListener('fetch', (event) => {
 
     event.respondWith((async () => {
         const cache = await getCache();
-        const cached = await cache.match(request);
+        const cached = await cache.match(request, { ignoreVary: true });
         if (cached) return cached;
         try {
             const response = await fetch(request);
