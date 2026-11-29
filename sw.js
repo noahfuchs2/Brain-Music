@@ -1,15 +1,15 @@
 /* Brain Music — Focus Studio
-   Service Worker: App-Shell & Cover cachen, Audio-Streams nie abfangen.
+   Service Worker: App-Shell sofort aus Cache liefern (verhindert weißen Lade-Flash auf iOS),
+   im Hintergrund revalidieren und Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v9';
-const NETWORK_TIMEOUT_MS = 2200;
+const VERSION = 'brain-music-v10';
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=9',
-    './script.js?v=9',
+    './styles.css?v=10',
+    './script.js?v=10',
     './manifest.json',
     './assets/icons/favicon.ico',
     './assets/icons/icon-512.png',
@@ -69,19 +69,38 @@ self.addEventListener('activate', (event) => {
 
 const isShell = (url) => /\.(?:html|css|js|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
 
-function fetchAndCache(request, cacheKey, event, revalidate = false) {
-    const fetchPromise = revalidate
-        ? fetch(request.url, { cache: 'no-cache' })
-        : fetch(request);
-    const networkPromise = fetchPromise.then(async (response) => {
-        if (response && response.ok) {
-            const copy = response.clone();
-            const writePromise = caches.open(VERSION).then((cache) => cache.put(cacheKey, copy)).catch(() => {});
-            event.waitUntil(writePromise);
+async function revalidateShell(request, cacheKey, prevResponse) {
+    try {
+        const fresh = await fetch(request.url, { cache: 'no-cache' });
+        if (!fresh || !fresh.ok) return fresh;
+        const freshCloneForCompare = fresh.clone();
+        const freshCloneForCache = fresh.clone();
+        const cache = await caches.open(VERSION);
+
+        let changed = false;
+        if (prevResponse && request.mode === 'navigate') {
+            try {
+                const [oldText, newText] = await Promise.all([
+                    prevResponse.text(),
+                    freshCloneForCompare.text()
+                ]);
+                changed = oldText !== newText;
+            } catch (err) {
+                changed = false;
+            }
         }
-        return response;
-    });
-    return networkPromise;
+
+        await cache.put(cacheKey, freshCloneForCache);
+        if (request.mode === 'navigate') {
+            await cache.put('./', fresh.clone()).catch(() => {});
+        }
+        if (changed) {
+            await notifyClients();
+        }
+        return fresh;
+    } catch (err) {
+        return null;
+    }
 }
 
 self.addEventListener('fetch', (event) => {
@@ -106,42 +125,37 @@ self.addEventListener('fetch', (event) => {
 
     if (url.origin !== location.origin) return;
 
+    /* App-Shell & HTML-Navigation: SOFORT aus lokalem Cache antworten (~1 ms -> 0 weißer Flash!),
+       parallel im Hintergrund gegen GitHub Pages revalidieren. */
     if (request.mode === 'navigate' || isShell(url)) {
         const cacheKey = request.mode === 'navigate' ? './index.html' : request;
         event.respondWith((async () => {
-            const cachedPromise = caches.match(cacheKey).then((res) => res || (request.mode === 'navigate' ? caches.match('./') : null));
-            const networkPromise = fetchAndCache(request, cacheKey, event, true);
+            const cached = (await caches.match(cacheKey)) ||
+                (request.mode === 'navigate' ? await caches.match('./') : null);
 
-            const cached = await cachedPromise;
-            if (!cached) {
-                try {
-                    return await networkPromise;
-                } catch (err) {
-                    return Response.error();
-                }
-            }
-
-            /* Netzwerk bevorzugt, aber mit schnellem Timeout-Fallback bei träger Leitung */
-            try {
-                const winner = await Promise.race([
-                    networkPromise,
-                    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), NETWORK_TIMEOUT_MS))
-                ]);
-                return winner || cached;
-            } catch (err) {
-                networkPromise.catch(() => {});
+            if (cached) {
+                const cachedCopy = request.mode === 'navigate' ? cached.clone() : null;
+                event.waitUntil(revalidateShell(request, cacheKey, cachedCopy));
                 return cached;
             }
+
+            const fresh = await revalidateShell(request, cacheKey, null);
+            return fresh || Response.error();
         })());
         return;
     }
 
-    /* Medien (Cover, Icons): Cache zuerst, damit Listen sofort stehen. */
+    /* Medien (Cover, Icons, Splash): Cache zuerst, damit alles sofort steht. */
     event.respondWith((async () => {
         const cached = await caches.match(request);
         if (cached) return cached;
         try {
-            return await fetchAndCache(request, request, event);
+            const response = await fetch(request);
+            if (response && response.ok) {
+                const copy = response.clone();
+                event.waitUntil(caches.open(VERSION).then((cache) => cache.put(request, copy)).catch(() => {}));
+            }
+            return response;
         } catch (err) {
             return Response.error();
         }

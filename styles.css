@@ -196,13 +196,11 @@ input::selection {
     place-items: center;
     padding: 24px;
     background:
-        radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .12), rgba(255, 168, 76, .02) 48%, transparent 72%),
+        radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .13), rgba(255, 168, 76, .025) 48%, transparent 72%),
         #0a0908;
     opacity: 1;
     visibility: visible;
-    -webkit-transform: translateZ(0);
-    transform: translateZ(0);
-    transition: opacity .42s cubic-bezier(.22, 1, .36, 1), -webkit-transform .46s cubic-bezier(.22, 1, .36, 1), transform .46s cubic-bezier(.22, 1, .36, 1), visibility .46s;
+    transition: opacity .38s cubic-bezier(.22, 1, .36, 1), -webkit-transform .42s cubic-bezier(.22, 1, .36, 1), transform .42s cubic-bezier(.22, 1, .36, 1), visibility .42s;
 }
 
 html:not(.is-booting) .boot-intro:not(.is-leaving) {
@@ -1144,6 +1142,11 @@ body.is-buffering .status-dot {
     border-color: rgba(255, 210, 160, .3);
 }
 
+.mood-card:active {
+    transform: scale(.978);
+    transition-duration: .08s;
+}
+
 .mood-card:hover img {
     transform: scale(1.04);
 }
@@ -1361,6 +1364,12 @@ input[type="range"]:active::-webkit-slider-thumb {
     gap: 13px;
     min-width: 0;
     text-align: left;
+    cursor: pointer;
+}
+
+.collection-card:active .collection-art {
+    transform: scale(.976);
+    transition-duration: .08s;
 }
 
 .collection-art {
@@ -1979,12 +1988,17 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
 .detail-back {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    margin-bottom: 24px;
-    color: var(--text-3);
+    gap: 8px;
+    min-height: 38px;
+    padding: 7px 15px 7px 11px;
+    margin-bottom: 22px;
+    border-radius: 999px;
+    background: rgba(255, 250, 242, .045);
+    border: 1px solid var(--line);
+    color: var(--text-2);
     font-size: 13px;
-    font-weight: 500;
-    transition: color .15s;
+    font-weight: 550;
+    transition: color .14s, background-color .14s, border-color .14s, transform .1s;
 }
 
 .detail-back .ic {
@@ -1994,6 +2008,15 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
 
 .detail-back:hover {
     color: var(--text);
+    background: rgba(255, 250, 242, .08);
+    border-color: var(--line-strong);
+}
+
+.detail-back:active {
+    transform: scale(.96);
+    background: var(--accent-soft);
+    border-color: rgba(255, 180, 92, .3);
+    color: var(--accent);
 }
 
 .detail-hero {
@@ -3920,31 +3943,39 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     }
 
     .tab-link {
+        flex: 1 1 0;
+        max-width: 112px;
         display: flex;
         flex-direction: column;
         align-items: center;
+        justify-content: center;
         gap: 3px;
-        width: 72px;
-        padding: 6px 0;
-        border-radius: 12px;
+        padding: 7px 4px;
+        border-radius: 14px;
         color: var(--text-3);
-        font-size: 10px;
-        font-weight: 550;
-        letter-spacing: .02em;
-        transition: color .12s, transform .1s;
+        font-size: 10.5px;
+        font-weight: 560;
+        letter-spacing: .015em;
+        transition: color .14s var(--ease), background-color .16s var(--ease), transform .1s var(--ease);
     }
 
     .tab-link:active {
-        transform: scale(.94);
+        transform: scale(.93);
     }
 
     .tab-link .ic {
         width: 21px;
         height: 21px;
+        transition: transform .18s var(--ease);
     }
 
     .tab-link.active {
         color: var(--accent);
+        background: rgba(255, 180, 92, .105);
+    }
+
+    .tab-link.active .ic {
+        transform: translateY(-1px) scale(1.04);
     }
 
     .toast-root {
@@ -4434,10 +4465,6 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     .display {
         font-size: clamp(25px, 8.8vw, 31px);
     }
-
-    .tab-link {
-        width: 64px;
-    }
 }
 
 @media (max-height: 560px) {
@@ -4529,9 +4556,9 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
+    *:not(.boot-intro):not(.boot-intro *),
+    *:not(.boot-intro):not(.boot-intro *)::before,
+    *:not(.boot-intro):not(.boot-intro *)::after {
         animation-duration: .001ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: .001ms !important;

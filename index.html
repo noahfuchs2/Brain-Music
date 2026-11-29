@@ -1,67 +1,63 @@
 <!DOCTYPE html>
-<html lang="de" class="is-booting" style="background:#0a0908">
+<html lang="de" class="is-booting" style="background-color:#0a0908;color-scheme:dark">
 
 <head>
     <meta charset="UTF-8">
+    <meta name="color-scheme" content="dark">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Brain Music — Focus Studio</title>
     <meta name="description"
         content="Brain Music ist dein Fokus-Studio: kuratierte Deep-Work-Musik, ein eleganter Fokus-Timer und ein Ambient-Mixer für konzentrierte Stunden.">
+    <meta name="theme-color" content="#0a0908" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0a0908" media="(prefers-color-scheme: dark)">
     <meta name="theme-color" content="#0a0908">
     <meta property="og:title" content="Brain Music — Focus Studio">
     <meta property="og:description" content="Kuratierte Deep-Work-Musik, ein eleganter Fokus-Timer und ein Ambient-Mixer für konzentrierte Stunden.">
     <meta property="og:type" content="website">
     <meta property="og:image" content="assets/covers/deep-work.jpg">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <style>
-        html, body { margin: 0; background: #0a0908; color: #f4efe7; }
+        :root, html, body { margin: 0; background-color: #0a0908 !important; color: #f4efe7; color-scheme: dark; }
         .boot-intro {
             position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 24px;
-            background: radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .12), rgba(255, 168, 76, .02) 48%, transparent 72%), #0a0908;
+            background: radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .13), rgba(255, 168, 76, .025) 48%, transparent 72%), #0a0908;
             opacity: 1; visibility: visible;
-            -webkit-transform: translateZ(0); transform: translateZ(0);
-            transition: opacity .42s cubic-bezier(.22, 1, .36, 1), -webkit-transform .46s cubic-bezier(.22, 1, .36, 1), transform .46s cubic-bezier(.22, 1, .36, 1), visibility .46s;
+            transition: opacity .38s cubic-bezier(.22, 1, .36, 1), -webkit-transform .42s cubic-bezier(.22, 1, .36, 1), transform .42s cubic-bezier(.22, 1, .36, 1), visibility .42s;
         }
         html:not(.is-booting) .boot-intro:not(.is-leaving) { display: none; }
         .boot-intro.is-passthrough { pointer-events: none; }
         .boot-intro.is-leaving { opacity: 0; visibility: hidden; -webkit-transform: scale(1.022); transform: scale(1.022); pointer-events: none; }
         .boot-stage { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; -webkit-user-select: none; user-select: none; }
         .boot-mark {
-            position: relative; display: grid; place-items: center; width: 70px; height: 70px; border-radius: 21px;
+            position: relative; display: grid; place-items: center; width: 74px; height: 74px; border-radius: 22px;
             background: linear-gradient(155deg, rgba(255, 180, 92, .15), rgba(255, 180, 92, .03));
-            border: 1px solid rgba(255, 180, 92, .25);
-            box-shadow: 0 22px 48px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .1);
-            opacity: 0; -webkit-transform: translateY(6px) scale(.95); transform: translateY(6px) scale(.95);
+            border: 1px solid rgba(255, 180, 92, .26);
+            box-shadow: 0 22px 48px -18px rgba(0, 0, 0, .88), inset 0 1px 0 rgba(255, 255, 255, .1);
         }
-        .boot-mark svg { width: 42px; height: 42px; overflow: visible; display: block; }
-        .boot-halo { position: absolute; inset: -1px; border-radius: inherit; border: 1px solid rgba(255, 180, 92, .36); opacity: 0; pointer-events: none; }
-        .boot-orbit { stroke: #ffb45c; stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; fill: none; }
-        .boot-orbit-b { stroke: rgba(255, 180, 92, .56); }
-        .boot-core { fill: #ffb45c; opacity: 0; transform-box: fill-box; transform-origin: center; -webkit-transform: scale(0); transform: scale(0); }
-        .boot-copy { display: flex; flex-direction: column; align-items: center; gap: 3px; opacity: 0; -webkit-transform: translateY(6px); transform: translateY(6px); font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+        .boot-mark canvas { width: 48px; height: 48px; display: block; }
+        .boot-copy { display: flex; flex-direction: column; align-items: center; gap: 3px; opacity: .88; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
         .boot-title { font-size: 11.5px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: #f4efe7; padding-left: .24em; }
         .boot-sub { font-family: "Instrument Serif", "Iowan Old Style", Georgia, serif; font-style: italic; font-size: 18px; line-height: 1.15; color: #ffb45c; }
-        .boot-line { width: 76px; height: 1.5px; border-radius: 999px; background: rgba(255, 246, 235, .09); overflow: hidden; opacity: 0; }
-        .boot-line span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, transparent, #ffb45c, #ffd9a8, #ffb45c, transparent); -webkit-transform: scaleX(0); transform: scaleX(0); transform-origin: center; }
-        .boot-intro.is-animating .boot-mark { animation: bm-mark .45s cubic-bezier(.16, 1, .3, 1) forwards; }
-        .boot-intro.is-animating .boot-halo { animation: bm-halo .9s cubic-bezier(.16, 1, .3, 1) .08s forwards; }
-        .boot-intro.is-animating .boot-orbit-a { animation: bm-draw .72s cubic-bezier(.22, 1, .36, 1) .05s forwards; }
-        .boot-intro.is-animating .boot-orbit-b { animation: bm-draw .74s cubic-bezier(.22, 1, .36, 1) .14s forwards; }
-        .boot-intro.is-animating .boot-core { animation: bm-core .48s cubic-bezier(.16, 1, .3, 1) .22s forwards; }
-        .boot-intro.is-animating .boot-copy { animation: bm-copy .5s cubic-bezier(.16, 1, .3, 1) .16s forwards; }
-        .boot-intro.is-animating .boot-line { animation: bm-fade .35s ease .18s forwards; }
-        .boot-intro.is-animating .boot-line span { animation: bm-sweep .72s cubic-bezier(.22, 1, .36, 1) .18s forwards; }
-        @keyframes bm-mark { to { opacity: 1; -webkit-transform: translateY(0) scale(1); transform: translateY(0) scale(1); } }
-        @keyframes bm-halo { 0% { opacity: 0; transform: scale(.92); } 35% { opacity: .55; } 100% { opacity: 0; transform: scale(1.36); } }
-        @keyframes bm-draw { to { stroke-dashoffset: 0; } }
-        @keyframes bm-core { to { opacity: 1; -webkit-transform: scale(1); transform: scale(1); } }
-        @keyframes bm-copy { to { opacity: 1; -webkit-transform: translateY(0); transform: translateY(0); } }
-        @keyframes bm-fade { to { opacity: 1; } }
-        @keyframes bm-sweep { to { -webkit-transform: scaleX(1); transform: scaleX(1); } }
+        .boot-line { width: 80px; height: 1.5px; border-radius: 999px; background: rgba(255, 246, 235, .1); overflow: hidden; }
+        .boot-line span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, transparent, #ffb45c, #ffd9a8, #ffb45c, transparent); -webkit-transform: scaleX(0); transform: scaleX(0); transform-origin: left center; }
     </style>
     <link rel="icon" href="assets/icons/favicon.ico">
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+    <!-- Dunkle iOS-Startbilder (#0a0908) gegen weißen System-Splash bei Home-Screen-Web-Apps -->
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-640x1136.png" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-750x1334.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1242x2208.png" media="(device-width: 414px) and (device-height: 736px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1125x2436.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-828x1792.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1242x2688.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1170x2532.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1284x2778.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1179x2556.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1290x2796.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1206x2622.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
+    <link rel="apple-touch-startup-image" href="assets/splash/iphone-1320x2868.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
     <link rel="manifest" href="manifest.json">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -79,7 +75,7 @@
     <link rel="preload" href="assets/covers/thumbs/night-drive-200@2x.jpg" as="image">
     <link rel="preload" href="assets/covers/thumbs/creative-flow-200@2x.jpg" as="image">
     <link rel="preload" href="assets/covers/thumbs/coding-focus-200@2x.jpg" as="image">
-    <link rel="stylesheet" href="styles.css?v=9">
+    <link rel="stylesheet" href="styles.css?v=10">
     <link
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap"
         rel="stylesheet" media="print" onload="this.media='all'">
@@ -88,43 +84,36 @@
     </noscript>
     <script>
         try {
-            if ((window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
-                Date.now() - Number(sessionStorage.getItem('bm.reloadedAt') || 0) < 15000) {
+            if (sessionStorage.getItem('bm.silentReload') === '1') {
+                sessionStorage.removeItem('bm.silentReload');
                 document.documentElement.classList.remove('is-booting');
             }
         } catch (e) {}
     </script>
 </head>
 
-<body style="background:#0a0908">
-    <!-- Cleane Studio-Startanimation (startet sofort nach First Paint, auch auf iOS WebKit) -->
+<body style="background-color:#0a0908">
+    <!-- Retina-Canvas Studio-Startanimation: 100 % iOS-WebKit-sicher (kein SVG-Dashoffset-Bug) -->
     <div class="boot-intro" id="bootIntro" aria-hidden="true">
         <div class="boot-stage">
             <div class="boot-mark">
-                <span class="boot-halo"></span>
-                <svg viewBox="0 0 48 48" fill="none">
-                    <path class="boot-orbit boot-orbit-a" d="M 6.78 33.15 A 19.5 10.8 -28 1 1 41.22 14.85 A 19.5 10.8 -28 1 1 6.78 33.15" />
-                    <path class="boot-orbit boot-orbit-b" d="M 6.78 14.85 A 19.5 10.8 28 1 1 41.22 33.15 A 19.5 10.8 28 1 1 6.78 14.85" />
-                    <circle class="boot-core" cx="24" cy="24" r="3.4" />
-                </svg>
+                <canvas id="bootCanvas" width="144" height="144"></canvas>
             </div>
-            <div class="boot-copy">
+            <div class="boot-copy" id="bootCopy">
                 <span class="boot-title">Brain Music</span>
                 <span class="boot-sub">Focus Studio</span>
             </div>
-            <div class="boot-line"><span></span></div>
+            <div class="boot-line"><span id="bootProgress"></span></div>
         </div>
     </div>
     <script>
-        if (document.documentElement.classList.contains('is-booting')) {
-            requestAnimationFrame(function () {
-                requestAnimationFrame(function () {
-                    var el = document.getElementById('bootIntro');
-                    if (el) el.classList.add('is-animating');
-                    window.__bmBootStartedAt = Date.now();
-                });
-            });
-        }
+        setTimeout(function () {
+            var r = document.documentElement, b = document.getElementById('bootIntro');
+            if (b && !window.__bmBootManaged) {
+                b.classList.add('is-leaving');
+                setTimeout(function () { b.remove(); r.classList.remove('is-booting'); }, 450);
+            }
+        }, 3200);
     </script>
 
     <!-- Statischer, GPU-schonender Hintergrund ohne Blur-/Turbulence-Filter -->
@@ -417,7 +406,7 @@
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
 
-    <script src="script.js?v=9" defer></script>
+    <script src="script.js?v=10" defer></script>
 </body>
 
 </html>
