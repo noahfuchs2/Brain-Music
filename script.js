@@ -2341,6 +2341,66 @@ function parseHash() {
     return { name: 'home', param: null };
 }
 
+const TAB_ORDER = { home: 0, collections: 1, library: 2, stats: 3 };
+let activeRouteAnim = null;
+
+function prewarmDetailHref(href) {
+    if (!href || !viewEls.detail || route.name === 'detail') return;
+    const raw = href.replace(/^#/, '');
+    const parts = raw.split('/').filter(Boolean);
+    if ((parts[0] !== 'mix' && parts[0] !== 'playlist') || !parts[1]) return;
+    const key = `detail:${parts[0]}:${parts[1]}`;
+    if (detailRenderedKey === key && !dirtyViews.has('detail') && viewEls.detail.childElementCount > 0) return;
+    renderDetail(parts[0], parts[1]);
+    detailRenderedKey = key;
+    dirtyViews.delete('detail');
+    syncPlayer();
+}
+
+function animateRouteGlide(targetEl, prevName, nextName) {
+    if (!targetEl) return;
+    if (activeRouteAnim) {
+        try { activeRouteAnim.cancel(); } catch (err) { /* noop */ }
+        activeRouteAnim = null;
+    }
+
+    let dx = 0;
+    if (nextName === 'detail') {
+        dx = 14;
+    } else if (prevName === 'detail') {
+        dx = -14;
+    } else if (prevName in TAB_ORDER && nextName in TAB_ORDER && prevName !== nextName) {
+        dx = TAB_ORDER[nextName] > TAB_ORDER[prevName] ? 9 : -9;
+    }
+
+    const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+
+    /* Wichtig für iOS WebKit: opacity bleibt IMMER 1 (niemals opacity: 0!),
+       damit CoreAnimation sofort auf Frame 0 alle Tiles hinter backdrop-filter rasterisiert. */
+    if (!reduceMotion && dx !== 0 && typeof targetEl.animate === 'function') {
+        try {
+            activeRouteAnim = targetEl.animate(
+                [
+                    { transform: `translate3d(${dx}px, 0, 0)` },
+                    { transform: 'translate3d(0, 0, 0)' }
+                ],
+                { duration: 185, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' }
+            );
+            activeRouteAnim.onfinish = () => { activeRouteAnim = null; };
+            return;
+        } catch (err) { /* Fallback unten */ }
+    }
+
+    if (typeof requestAnimationFrame === 'function') {
+        targetEl.style.webkitTransform = 'translateZ(0)';
+        targetEl.style.transform = 'translateZ(0)';
+        requestAnimationFrame(() => {
+            targetEl.style.webkitTransform = '';
+            targetEl.style.transform = '';
+        });
+    }
+}
+
 function renderRoute(keepPosition = false, force = false) {
     const parsed = parseHash();
     const nextKey = parsed.param ? `${parsed.name}:${parsed.param.join(':')}` : parsed.name;
@@ -2351,11 +2411,12 @@ function renderRoute(keepPosition = false, force = false) {
         return false;
     }
 
+    const hadInitialRoute = !!currentRouteKey;
     const prevName = route.name;
-    if (currentRouteKey && prevName !== 'detail') {
-        scrollPositions[prevName] = Math.max(0, window.scrollY || 0);
-    }
     const savedScroll = Math.max(0, window.scrollY || 0);
+    if (hadInitialRoute && prevName !== 'detail') {
+        scrollPositions[prevName] = savedScroll;
+    }
 
     route.name = parsed.name;
     route.param = parsed.param;
@@ -2401,37 +2462,33 @@ function renderRoute(keepPosition = false, force = false) {
         targetScroll = scrollPositions[route.name] || 0;
     }
 
-    /* iOS-WebKit-Sofort-Repaint:
-       1) Laufendes UIScrollView-Momentum sauber abbrechen, damit scrollTo(0) nicht überschrieben wird.
-       2) Synchrones Layout erzwingen (offsetHeight), bevor scrollHeight bestimmt wird.
-       3) 1-Frame GPU-Layer-Flush auf dem Ziel-Container erzwingt sofortiges Tile-Painting
-          auch hinter backdrop-filter (.mini/.tabbar) ohne manuelles Scrollen. */
+    /* iOS-Scroll-Sync: Momentum-Stop nur ausführen, wenn tatsächlich gescrollt werden muss */
     const rootEl = document.documentElement;
     const lockOpen = rootEl.classList.contains('overlay-open');
-    if (!keepPosition && !lockOpen) {
+    const needsScrollReset = !keepPosition && Math.abs(savedScroll - targetScroll) > 1;
+
+    if (needsScrollReset && !lockOpen && savedScroll > 0) {
         rootEl.style.overflow = 'hidden';
-    }
-    if (targetEl) {
-        void targetEl.offsetHeight;
     }
     const maxScroll = Math.max(0, rootEl.scrollHeight - window.innerHeight);
     const clampedScroll = Math.min(targetScroll, maxScroll);
-    window.scrollTo(0, clampedScroll);
-    rootEl.scrollTop = clampedScroll;
-    if (document.body) document.body.scrollTop = clampedScroll;
-    if (!keepPosition && !lockOpen) {
+    if (Math.abs(savedScroll - clampedScroll) > 0 || targetScroll === 0) {
+        window.scrollTo(0, clampedScroll);
+        rootEl.scrollTop = clampedScroll;
+        if (document.body) document.body.scrollTop = clampedScroll;
+    }
+    if (needsScrollReset && !lockOpen && savedScroll > 0) {
         rootEl.style.overflow = '';
     }
 
-    if (targetEl && typeof requestAnimationFrame === 'function') {
+    if (hadInitialRoute && !keepPosition) {
+        animateRouteGlide(targetEl, prevName, route.name);
+    } else if (targetEl && typeof requestAnimationFrame === 'function') {
         targetEl.style.webkitTransform = 'translateZ(0)';
         targetEl.style.transform = 'translateZ(0)';
         requestAnimationFrame(() => {
             targetEl.style.webkitTransform = '';
             targetEl.style.transform = '';
-            if (!keepPosition && Math.abs((window.scrollY || 0) - clampedScroll) > 2) {
-                window.scrollTo(0, clampedScroll);
-            }
         });
     }
     return true;
@@ -3112,10 +3169,17 @@ document.addEventListener('click', (event) => {
         return;
     }
 
-    const navA = event.target.closest('a[href^="#/"]');
+    let navA = event.target.closest('a[href^="#/"]');
+    if (!navA) {
+        const card = event.target.closest('.collection-card:not(.add-card)');
+        if (card) navA = card.querySelector('a[href^="#/"]');
+    }
     if (navA && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && navA.target !== '_blank') {
         event.preventDefault();
         const href = navA.getAttribute('href') || '#/';
+        if (lastFastNavAt && Date.now() - lastFastNavAt < 500 && lastFastNavHref === href) {
+            return;
+        }
         if (navA.classList.contains('detail-back')) {
             scrollPositions.collections = 0;
         } else if (navA.dataset.nav && navA.dataset.nav === route.name) {
@@ -3131,6 +3195,77 @@ document.addEventListener('click', (event) => {
         closePopover();
     }
 });
+
+/* Native-iOS-Gefühl:
+   1) Tabbar & Sidebar reagieren bereits bei pointerdown (0 ms statt ~90 ms Warten auf pointerup/click).
+   2) Berührung einer Sammlungs-/Mood-Karte rendert die Detail-Ansicht sofort im Hintergrund vor. */
+let lastFastNavHref = '';
+let lastFastNavAt = 0;
+
+document.addEventListener('pointerdown', (event) => {
+    if (event.button && event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+    const tabLink = event.target.closest('.tabbar a[data-nav], .sidebar a[data-nav], .sidebar a.brand');
+    if (tabLink) {
+        const href = tabLink.getAttribute('href') || '#/';
+        if (tabLink.dataset.nav && tabLink.dataset.nav === route.name) {
+            scrollPositions[tabLink.dataset.nav] = 0;
+        }
+        lastFastNavHref = href;
+        lastFastNavAt = Date.now();
+        closePlayer();
+        closeOverlays();
+        navigate(href);
+        return;
+    }
+
+    if (event.target.closest('[data-action]')) return;
+    let cardLink = event.target.closest('a[href^="#/mix/"], a[href^="#/playlist/"]');
+    if (!cardLink) {
+        const card = event.target.closest('.collection-card:not(.add-card)');
+        if (card) cardLink = card.querySelector('a[href^="#/"]');
+    }
+    if (cardLink) {
+        prewarmDetailHref(cardLink.getAttribute('href'));
+    }
+}, { passive: true });
+
+/* Links-Rand-Wischgeste (Edge-Swipe-Back) für Detail -> Sammlungen
+   (funktioniert damit auch in der iOS Home-Screen-PWA, wo Safari-Swipe deaktiviert ist) */
+let edgeSwipe = null;
+window.addEventListener('touchstart', (event) => {
+    if (route.name !== 'detail' || event.touches.length !== 1) {
+        edgeSwipe = null;
+        return;
+    }
+    if (document.documentElement.classList.contains('overlay-open') || (modalRoot && modalRoot.firstElementChild)) {
+        edgeSwipe = null;
+        return;
+    }
+    const t = event.touches[0];
+    if (t.clientX <= 26) {
+        edgeSwipe = { x: t.clientX, y: t.clientY, t: Date.now() };
+    } else {
+        edgeSwipe = null;
+    }
+}, { passive: true });
+
+window.addEventListener('touchend', (event) => {
+    if (!edgeSwipe || route.name !== 'detail' || !event.changedTouches.length) {
+        edgeSwipe = null;
+        return;
+    }
+    const t = event.changedTouches[0];
+    const dx = t.clientX - edgeSwipe.x;
+    const dy = Math.abs(t.clientY - edgeSwipe.y);
+    const dt = Date.now() - edgeSwipe.t;
+    edgeSwipe = null;
+    if (dx >= 68 && dy <= dx * 0.6 && dt < 700) {
+        scrollPositions.collections = 0;
+        navigate('#/collections');
+    }
+}, { passive: true });
 
 let searchFrame = 0;
 document.addEventListener('input', (event) => {
@@ -3320,7 +3455,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.5';
+const APP_VERSION = '2026.11.29.6';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 const RELOAD_FLAG = 'bm.reloadedAt';
 let updatePending = false;
@@ -3359,7 +3494,10 @@ function takeUpdate(manual = false) {
         reloading = false;
         return;
     }
-    sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
+    try {
+        sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
+        if (!manual) sessionStorage.setItem('bm.silentReload', '1');
+    } catch (err) { /* noop */ }
     flushState();
     location.reload();
 }
@@ -3451,6 +3589,7 @@ function setupUpdater() {
    17 · Start-Choreografie & Init
    -------------------------------------------------------------------------- */
 function runBootIntro() {
+    window.__bmBootManaged = true;
     const root = document.documentElement;
     const intro = $('#bootIntro');
     if (!intro || !root.classList.contains('is-booting')) {
@@ -3459,50 +3598,183 @@ function runBootIntro() {
         return;
     }
 
+    const canvas = $('#bootCanvas');
+    const progressEl = $('#bootProgress');
+    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 2));
+    let ctx = null;
+    if (canvas && typeof canvas.getContext === 'function') {
+        canvas.width = Math.round(48 * dpr);
+        canvas.height = Math.round(48 * dpr);
+        ctx = canvas.getContext('2d');
+    }
+
+    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+    const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+    const easeOutBack = (x) => {
+        const c1 = 1.70158;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    };
+
+    const drawOrbit = (rotDeg, startRad, progress, strokeColor, sparkAlpha) => {
+        if (!ctx || progress <= 0.001) return;
+        const cx = 24;
+        const cy = 24;
+        const rx = 19.2;
+        const ry = 10.6;
+        const rot = (rotDeg * Math.PI) / 180;
+        const endRad = startRad + Math.PI * 2 * progress;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, rot, startRad, endRad);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 1.85;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        if (progress > 0.02 && progress < 0.985 && sparkAlpha > 0) {
+            const lx = rx * Math.cos(endRad);
+            const ly = ry * Math.sin(endRad);
+            const px = cx + lx * Math.cos(rot) - ly * Math.sin(rot);
+            const py = cy + lx * Math.sin(rot) + ly * Math.cos(rot);
+
+            const glow = ctx.createRadialGradient(px, py, 0, px, py, 4.8);
+            glow.addColorStop(0, `rgba(255, 224, 178, ${0.85 * sparkAlpha})`);
+            glow.addColorStop(0.45, `rgba(255, 180, 92, ${0.42 * sparkAlpha})`);
+            glow.addColorStop(1, 'rgba(255, 180, 92, 0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath();
+            ctx.arc(px, py, 4.8, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+    };
+
+    const renderFrame = (p) => {
+        if (progressEl) {
+            const bar = easeOutCubic(clamp01(p / 0.92));
+            progressEl.style.webkitTransform = `scaleX(${bar.toFixed(3)})`;
+            progressEl.style.transform = `scaleX(${bar.toFixed(3)})`;
+        }
+        if (!ctx) return;
+
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, 48, 48);
+
+        /* Dezente Grund-Spuren, damit das Emblem bereits ab Frame 0 Tiefe hat */
+        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = 'rgba(255, 180, 92, 0.11)';
+        ctx.beginPath();
+        ctx.ellipse(24, 24, 19.2, 10.6, (-28 * Math.PI) / 180, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(24, 24, 19.2, 10.6, (28 * Math.PI) / 180, 0, Math.PI * 2);
+        ctx.stroke();
+
+        const pA = easeOutCubic(clamp01(p / 0.84));
+        const pB = easeOutCubic(clamp01((p - 0.1) / 0.84));
+        drawOrbit(-28, -Math.PI * 0.55, pA, '#ffb45c', 1);
+        drawOrbit(28, Math.PI * 0.45, pB, 'rgba(255, 180, 92, 0.62)', 0.85);
+
+        const coreP = clamp01((p - 0.24) / 0.56);
+        if (coreP > 0) {
+            const scale = Math.max(0, easeOutBack(coreP));
+            const halo = ctx.createRadialGradient(24, 24, 0, 24, 24, 9.5 * Math.min(1.15, scale));
+            halo.addColorStop(0, `rgba(255, 186, 104, ${0.34 * coreP})`);
+            halo.addColorStop(1, 'rgba(255, 186, 104, 0)');
+            ctx.fillStyle = halo;
+            ctx.beginPath();
+            ctx.arc(24, 24, 9.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffb45c';
+            ctx.beginPath();
+            ctx.arc(24, 24, 3.4 * scale, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        ctx.restore();
+    };
+
+    /* Initialen Frame 0 sofort zeichnen */
+    renderFrame(0.02);
+
     let revealed = false;
-    let startedAt = Number(window.__bmBootStartedAt || 0);
+    let rafId = 0;
+    let startedAt = 0;
+    const DRAW_MS = 900;
+    const HOLD_MS = 210;
 
     const onEarlySkip = () => {
-        if (!startedAt || Date.now() - startedAt < 450) return;
+        if (!startedAt || Date.now() - startedAt < 500) return;
         reveal();
     };
 
     const reveal = () => {
         if (revealed) return;
         revealed = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        renderFrame(1);
         window.removeEventListener('pointerdown', onEarlySkip);
         window.removeEventListener('keydown', onEarlySkip);
         intro.classList.add('is-leaving', 'is-passthrough');
         window.setTimeout(() => {
             intro.remove();
             root.classList.remove('is-booting');
-        }, 460);
+        }, 410);
     };
 
-    const scheduleFromPaint = () => {
-        if (!intro.classList.contains('is-animating')) {
-            intro.classList.add('is-animating');
-        }
-        if (!startedAt) {
-            startedAt = Date.now();
-            window.__bmBootStartedAt = startedAt;
-        }
-        const elapsed = Math.max(0, Date.now() - startedAt);
-        const passDelay = Math.max(180, 740 - elapsed);
-        const revealDelay = Math.max(260, 960 - elapsed);
-
-        window.setTimeout(() => intro.classList.add('is-passthrough'), passDelay);
-        window.setTimeout(reveal, revealDelay);
+    const beginLoop = () => {
+        startedAt = Date.now();
+        const t0 = performance.now();
         window.addEventListener('pointerdown', onEarlySkip, { passive: true });
         window.addEventListener('keydown', onEarlySkip);
+
+        const step = (now) => {
+            if (revealed) return;
+            const elapsed = Math.max(0, now - t0);
+            const p = clamp01(elapsed / DRAW_MS);
+            renderFrame(p);
+            if (elapsed >= DRAW_MS * 0.78) {
+                intro.classList.add('is-passthrough');
+            }
+            if (elapsed < DRAW_MS + HOLD_MS) {
+                rafId = requestAnimationFrame(step);
+            } else {
+                reveal();
+            }
+        };
+        rafId = requestAnimationFrame(step);
     };
 
-    if (intro.classList.contains('is-animating')) {
-        scheduleFromPaint();
-    } else if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => requestAnimationFrame(scheduleFromPaint));
+    const startWhenVisible = () => {
+        const standalone = !!(window.navigator && window.navigator.standalone);
+        const launchSettleMs = standalone ? 150 : 0;
+        const launch = () => {
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(() => requestAnimationFrame(beginLoop));
+            } else {
+                beginLoop();
+            }
+        };
+        if (launchSettleMs > 0) {
+            window.setTimeout(launch, launchSettleMs);
+        } else {
+            launch();
+        }
+    };
+
+    if (document.visibilityState === 'hidden') {
+        const onVis = () => {
+            if (document.visibilityState !== 'hidden') {
+                document.removeEventListener('visibilitychange', onVis);
+                startWhenVisible();
+            }
+        };
+        document.addEventListener('visibilitychange', onVis);
     } else {
-        scheduleFromPaint();
+        startWhenVisible();
     }
 }
 
@@ -3583,15 +3855,28 @@ function init() {
     updateSeekUI();
     runBootIntro();
 
-    /* Cover-Bitmaps im WebKit-MemoryCache pinnen & Sammlungen im Hintergrund vorrendern,
-       sodass der erste Wechsel zu Sammlungen / Detail auf dem iPhone in 0 ms da ist. */
+    /* Cover-Bitmaps im WebKit-MemoryCache pinnen & alle Haupt-Tabs gestaffelt im Hintergrund
+       vorrendern, während die Startanimation läuft -> jeder Tab-Wechsel dauert < 0,5 ms. */
     const warmStudio = () => {
         warmCoverBitmaps();
         if (route.name !== 'collections' && dirtyViews.has('collections') && viewEls.collections) {
             renderCollections();
             dirtyViews.delete('collections');
-            syncPlayer();
         }
+        window.setTimeout(() => {
+            if (route.name !== 'library' && dirtyViews.has('library') && viewEls.library) {
+                renderLibrary();
+                dirtyViews.delete('library');
+            }
+            window.setTimeout(() => {
+                if (route.name !== 'stats' && dirtyViews.has('stats') && viewEls.stats) {
+                    renderStats();
+                    dirtyViews.delete('stats');
+                }
+                syncPlayer();
+                updateStatsSurfaces();
+            }, 40);
+        }, 40);
     };
     if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(warmStudio);
