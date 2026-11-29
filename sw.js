@@ -3,16 +3,22 @@
    im Hintergrund revalidieren und Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v13';
+const VERSION = 'brain-music-v14';
 let cacheRef = null;
 const getCache = () => cacheRef || (cacheRef = caches.open(VERSION));
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=13',
-    './script.js?v=13',
+    './styles.css?v=14',
+    './script.js?v=14',
     './manifest.json',
+    './assets/fonts/inter-latin-wght-normal.woff2',
+    './assets/fonts/inter-latin-ext-wght-normal.woff2',
+    './assets/fonts/instrument-serif-latin-400-normal.woff2',
+    './assets/fonts/instrument-serif-latin-ext-400-normal.woff2',
+    './assets/fonts/instrument-serif-latin-400-italic.woff2',
+    './assets/fonts/instrument-serif-latin-ext-400-italic.woff2',
     './assets/icons/favicon.ico',
     './assets/icons/icon-512.png',
     './assets/icons/icon-512-maskable.png',

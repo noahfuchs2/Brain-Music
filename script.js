@@ -3455,7 +3455,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.9';
+const APP_VERSION = '2026.11.29.10';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3597,16 +3597,15 @@ function ensureStylesReady(forceNow = false) {
 }
 
 function runBootIntro() {
-    /* Die Retina-Canvas-Animation läuft bereits unterbrechungsfrei im Inline-Loop
-       von index.html (ohne Canvas-Resize und ohne zweiten Loop-Neustart).
-       Hier schalten wir nur das Haupt-Stylesheet im Hintergrund scharf und melden App-Bereitschaft. */
-    ensureStylesReady(false);
+    /* Die Retina-Canvas-Animation und das gestufte Stylesheet-/Font-/Warmup-Timing
+       laufen komplett in einer einzigen Schleife in index.html hinter dem opaken Vorhang.
+       Hier melden wir nur die fertig gerenderte Startroute. */
     window.__bmAppReady = true;
     const root = document.documentElement;
     const intro = $('#bootIntro');
     if (!intro || !root.classList.contains('is-booting')) {
         ensureStylesReady(true);
-        root.classList.remove('is-booting');
+        root.classList.remove('is-booting', 'boot-warm');
         if (intro) intro.remove();
     }
 }
