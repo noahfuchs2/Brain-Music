@@ -54,6 +54,7 @@
 
 html {
     -webkit-text-size-adjust: 100%;
+    overflow-x: clip;
 }
 
 body {
@@ -68,7 +69,7 @@ body {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 /* Scroll-Sperre ohne position:fixed-Reflow und ohne Hintergrund-Scrollbar in Vollbild-Overlays */
@@ -182,7 +183,11 @@ input::selection {
         #0a0908;
 }
 
-/* ---------- Studio-Startanimation (sub-sekündlich, GPU-kompositiert) ---------- */
+/* ---------- Studio-Startanimation (iOS-WebKit-sicher, GPU-kompositiert) ----------
+   Basis-Styles liegen kritisch inline im <head>, damit auf dem iPhone bereits Frame 0
+   dunkel (#0a0908) rendert und die Pfad-Zeichnung garantiert sichtbar abläuft.
+   .app bleibt dahinter mit opacity: 1 vorgerendert, sodass beim Ausblenden von #bootIntro
+   kein Layer-/Bild-Decode-Ruckler entsteht. */
 .boot-intro {
     position: fixed;
     inset: 0;
@@ -191,14 +196,16 @@ input::selection {
     place-items: center;
     padding: 24px;
     background:
-        radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .11), rgba(255, 168, 76, .02) 48%, transparent 72%),
+        radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .12), rgba(255, 168, 76, .02) 48%, transparent 72%),
         #0a0908;
     opacity: 1;
     visibility: visible;
-    transition: opacity .38s cubic-bezier(.16, 1, .3, 1), transform .42s cubic-bezier(.16, 1, .3, 1), visibility .42s;
+    -webkit-transform: translateZ(0);
+    transform: translateZ(0);
+    transition: opacity .42s cubic-bezier(.22, 1, .36, 1), -webkit-transform .46s cubic-bezier(.22, 1, .36, 1), transform .46s cubic-bezier(.22, 1, .36, 1), visibility .46s;
 }
 
-html:not(.is-booting):not(.is-entering) .boot-intro {
+html:not(.is-booting) .boot-intro:not(.is-leaving) {
     display: none;
 }
 
@@ -209,214 +216,9 @@ html:not(.is-booting):not(.is-entering) .boot-intro {
 .boot-intro.is-leaving {
     opacity: 0;
     visibility: hidden;
-    transform: scale(1.02);
+    -webkit-transform: scale(1.022);
+    transform: scale(1.022);
     pointer-events: none;
-}
-
-.boot-stage {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
-    text-align: center;
-    user-select: none;
-}
-
-.boot-mark {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 68px;
-    height: 68px;
-    border-radius: 20px;
-    background: linear-gradient(155deg, rgba(255, 180, 92, .14), rgba(255, 180, 92, .03));
-    border: 1px solid rgba(255, 180, 92, .24);
-    box-shadow: 0 22px 48px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .1);
-    animation: boot-mark-rise .52s cubic-bezier(.16, 1, .3, 1) both;
-}
-
-.boot-mark svg {
-    width: 40px;
-    height: 40px;
-    overflow: visible;
-}
-
-.boot-halo {
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    border: 1px solid rgba(255, 180, 92, .34);
-    opacity: 0;
-    pointer-events: none;
-    animation: boot-halo-pulse .85s cubic-bezier(.16, 1, .3, 1) .08s forwards;
-}
-
-.boot-orbit {
-    stroke: var(--accent);
-    stroke-width: 1.75;
-    stroke-linecap: round;
-    stroke-dasharray: 100;
-    stroke-dashoffset: 100;
-}
-
-.boot-orbit-a {
-    animation: boot-orbit-draw .62s cubic-bezier(.22, 1, .36, 1) .04s forwards;
-}
-
-.boot-orbit-b {
-    opacity: .56;
-    animation: boot-orbit-draw .64s cubic-bezier(.22, 1, .36, 1) .12s forwards;
-}
-
-.boot-core {
-    fill: var(--accent);
-    transform-origin: 24px 24px;
-    animation: boot-core-bloom .48s cubic-bezier(.16, 1, .3, 1) .18s both;
-}
-
-.boot-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2px;
-    animation: boot-copy-in .5s cubic-bezier(.16, 1, .3, 1) .12s both;
-}
-
-.boot-title {
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: .24em;
-    text-transform: uppercase;
-    color: var(--text);
-    padding-left: .24em;
-}
-
-.boot-sub {
-    font-family: var(--font-display);
-    font-style: italic;
-    font-size: 18px;
-    line-height: 1.15;
-    color: var(--accent);
-    letter-spacing: .01em;
-}
-
-.boot-line {
-    width: 72px;
-    height: 1.5px;
-    border-radius: 999px;
-    background: rgba(255, 246, 235, .08);
-    overflow: hidden;
-    animation: boot-copy-in .4s ease .16s both;
-}
-
-.boot-line span {
-    display: block;
-    width: 100%;
-    height: 100%;
-    border-radius: inherit;
-    background: linear-gradient(90deg, transparent, var(--accent), #ffd9a8, var(--accent), transparent);
-    transform: scaleX(0);
-    transform-origin: center;
-    animation: boot-line-sweep .62s cubic-bezier(.22, 1, .36, 1) .12s forwards;
-}
-
-@keyframes boot-mark-rise {
-    from {
-        opacity: 0;
-        transform: translateY(8px) scale(.94);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
-}
-
-@keyframes boot-halo-pulse {
-    0% {
-        opacity: 0;
-        transform: scale(.92);
-    }
-    35% {
-        opacity: .55;
-    }
-    100% {
-        opacity: 0;
-        transform: scale(1.36);
-    }
-}
-
-@keyframes boot-orbit-draw {
-    to {
-        stroke-dashoffset: 0;
-    }
-}
-
-@keyframes boot-core-bloom {
-    from {
-        opacity: 0;
-        transform: scale(0);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1);
-    }
-}
-
-@keyframes boot-copy-in {
-    from {
-        opacity: 0;
-        transform: translateY(6px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes boot-line-sweep {
-    from {
-        transform: scaleX(0);
-    }
-    to {
-        transform: scaleX(1);
-    }
-}
-
-/* Sanfter, gestaffelter Studio-Aufbau direkt beim Ausblenden des Intros */
-html.is-booting .app {
-    opacity: 0;
-}
-
-html.is-entering .sidebar,
-html.is-entering .tabbar {
-    animation: studio-reveal .46s cubic-bezier(.16, 1, .3, 1) both;
-}
-
-html.is-entering .route-view:not([hidden]) .view-head,
-html.is-entering .route-view:not([hidden]) .detail-back,
-html.is-entering .route-view:not([hidden]) .detail-hero {
-    animation: studio-reveal .48s cubic-bezier(.16, 1, .3, 1) .03s both;
-}
-
-html.is-entering .route-view:not([hidden]) .focus-hero,
-html.is-entering .route-view:not([hidden]) .toolbar,
-html.is-entering .route-view:not([hidden]) .stat-cards {
-    animation: studio-reveal .52s cubic-bezier(.16, 1, .3, 1) .08s both;
-}
-
-html.is-entering .route-view:not([hidden]) .section {
-    animation: studio-reveal .54s cubic-bezier(.16, 1, .3, 1) .14s both;
-}
-
-@keyframes studio-reveal {
-    from {
-        opacity: 0;
-        transform: translateY(10px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
 }
 
 /* ---------- Layout ---------- */
@@ -675,6 +477,7 @@ body.is-buffering .status-dot {
     flex: 1;
     min-width: 0;
     padding: 0 0 calc(var(--mini-h) + 56px);
+    overflow-x: clip;
 }
 
 .view {
@@ -689,17 +492,11 @@ body.is-buffering .status-dot {
     outline: none;
 }
 
+/* Kein opacity:0-Keyframes-Start auf .route-view: auf iOS WebKit verhindert das
+   Tile-Latching hinter backdrop-filter (.mini/.tabbar), sodass Sammlungen & Detail-Ansicht
+   im selben Frame sichtbar sind, ohne erst scrollen zu müssen. */
 .route-view {
-    animation: view-in .12s ease-out;
-}
-
-@keyframes view-in {
-    from {
-        opacity: 0;
-    }
-    to {
-        opacity: 1;
-    }
+    display: block;
 }
 
 /* ---------- Typography ---------- */
@@ -1798,13 +1595,6 @@ input[type="range"]:active::-webkit-slider-thumb {
     border-radius: var(--radius-lg);
     background: rgba(255, 255, 255, .02);
     overflow: hidden;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-    .track-list > .track-row {
-        content-visibility: auto;
-        contain-intrinsic-size: auto 60px;
-    }
 }
 
 .track-row {
@@ -3573,7 +3363,6 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     background: rgba(6, 5, 4, .74);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    animation: view-in .15s ease;
     overscroll-behavior: contain;
 }
 

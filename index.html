@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="de" class="is-booting">
+<html lang="de" class="is-booting" style="background:#0a0908">
 
 <head>
     <meta charset="UTF-8">
@@ -14,6 +14,52 @@
     <meta property="og:image" content="assets/covers/deep-work.jpg">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <style>
+        html, body { margin: 0; background: #0a0908; color: #f4efe7; }
+        .boot-intro {
+            position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 24px;
+            background: radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .12), rgba(255, 168, 76, .02) 48%, transparent 72%), #0a0908;
+            opacity: 1; visibility: visible;
+            -webkit-transform: translateZ(0); transform: translateZ(0);
+            transition: opacity .42s cubic-bezier(.22, 1, .36, 1), -webkit-transform .46s cubic-bezier(.22, 1, .36, 1), transform .46s cubic-bezier(.22, 1, .36, 1), visibility .46s;
+        }
+        html:not(.is-booting) .boot-intro:not(.is-leaving) { display: none; }
+        .boot-intro.is-passthrough { pointer-events: none; }
+        .boot-intro.is-leaving { opacity: 0; visibility: hidden; -webkit-transform: scale(1.022); transform: scale(1.022); pointer-events: none; }
+        .boot-stage { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; -webkit-user-select: none; user-select: none; }
+        .boot-mark {
+            position: relative; display: grid; place-items: center; width: 70px; height: 70px; border-radius: 21px;
+            background: linear-gradient(155deg, rgba(255, 180, 92, .15), rgba(255, 180, 92, .03));
+            border: 1px solid rgba(255, 180, 92, .25);
+            box-shadow: 0 22px 48px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .1);
+            opacity: 0; -webkit-transform: translateY(6px) scale(.95); transform: translateY(6px) scale(.95);
+        }
+        .boot-mark svg { width: 42px; height: 42px; overflow: visible; display: block; }
+        .boot-halo { position: absolute; inset: -1px; border-radius: inherit; border: 1px solid rgba(255, 180, 92, .36); opacity: 0; pointer-events: none; }
+        .boot-orbit { stroke: #ffb45c; stroke-width: 1.8; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; fill: none; }
+        .boot-orbit-b { stroke: rgba(255, 180, 92, .56); }
+        .boot-core { fill: #ffb45c; opacity: 0; transform-box: fill-box; transform-origin: center; -webkit-transform: scale(0); transform: scale(0); }
+        .boot-copy { display: flex; flex-direction: column; align-items: center; gap: 3px; opacity: 0; -webkit-transform: translateY(6px); transform: translateY(6px); font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+        .boot-title { font-size: 11.5px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: #f4efe7; padding-left: .24em; }
+        .boot-sub { font-family: "Instrument Serif", "Iowan Old Style", Georgia, serif; font-style: italic; font-size: 18px; line-height: 1.15; color: #ffb45c; }
+        .boot-line { width: 76px; height: 1.5px; border-radius: 999px; background: rgba(255, 246, 235, .09); overflow: hidden; opacity: 0; }
+        .boot-line span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, transparent, #ffb45c, #ffd9a8, #ffb45c, transparent); -webkit-transform: scaleX(0); transform: scaleX(0); transform-origin: center; }
+        .boot-intro.is-animating .boot-mark { animation: bm-mark .45s cubic-bezier(.16, 1, .3, 1) forwards; }
+        .boot-intro.is-animating .boot-halo { animation: bm-halo .9s cubic-bezier(.16, 1, .3, 1) .08s forwards; }
+        .boot-intro.is-animating .boot-orbit-a { animation: bm-draw .72s cubic-bezier(.22, 1, .36, 1) .05s forwards; }
+        .boot-intro.is-animating .boot-orbit-b { animation: bm-draw .74s cubic-bezier(.22, 1, .36, 1) .14s forwards; }
+        .boot-intro.is-animating .boot-core { animation: bm-core .48s cubic-bezier(.16, 1, .3, 1) .22s forwards; }
+        .boot-intro.is-animating .boot-copy { animation: bm-copy .5s cubic-bezier(.16, 1, .3, 1) .16s forwards; }
+        .boot-intro.is-animating .boot-line { animation: bm-fade .35s ease .18s forwards; }
+        .boot-intro.is-animating .boot-line span { animation: bm-sweep .72s cubic-bezier(.22, 1, .36, 1) .18s forwards; }
+        @keyframes bm-mark { to { opacity: 1; -webkit-transform: translateY(0) scale(1); transform: translateY(0) scale(1); } }
+        @keyframes bm-halo { 0% { opacity: 0; transform: scale(.92); } 35% { opacity: .55; } 100% { opacity: 0; transform: scale(1.36); } }
+        @keyframes bm-draw { to { stroke-dashoffset: 0; } }
+        @keyframes bm-core { to { opacity: 1; -webkit-transform: scale(1); transform: scale(1); } }
+        @keyframes bm-copy { to { opacity: 1; -webkit-transform: translateY(0); transform: translateY(0); } }
+        @keyframes bm-fade { to { opacity: 1; } }
+        @keyframes bm-sweep { to { -webkit-transform: scaleX(1); transform: scaleX(1); } }
+    </style>
     <link rel="icon" href="assets/icons/favicon.ico">
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
     <link rel="manifest" href="manifest.json">
@@ -28,13 +74,21 @@
     <link rel="preload" href="assets/covers/thumbs/creative-flow-96.jpg" as="image">
     <link rel="preload" href="assets/covers/thumbs/coding-focus-96.jpg" as="image">
     <link rel="preload" href="assets/covers/thumbs/deep-work-200@2x.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/lofi-sessions-200@2x.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/ambient-space-200@2x.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/night-drive-200@2x.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/creative-flow-200@2x.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/coding-focus-200@2x.jpg" as="image">
+    <link rel="stylesheet" href="styles.css?v=9">
     <link
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=8">
+        rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript>
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+    </noscript>
     <script>
         try {
-            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+            if ((window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
                 Date.now() - Number(sessionStorage.getItem('bm.reloadedAt') || 0) < 15000) {
                 document.documentElement.classList.remove('is-booting');
             }
@@ -42,15 +96,15 @@
     </script>
 </head>
 
-<body>
-    <!-- Cleane Studio-Startanimation (entfernt sich nach ~0,9 s selbst aus dem DOM) -->
+<body style="background:#0a0908">
+    <!-- Cleane Studio-Startanimation (startet sofort nach First Paint, auch auf iOS WebKit) -->
     <div class="boot-intro" id="bootIntro" aria-hidden="true">
         <div class="boot-stage">
             <div class="boot-mark">
                 <span class="boot-halo"></span>
                 <svg viewBox="0 0 48 48" fill="none">
-                    <ellipse class="boot-orbit boot-orbit-a" cx="24" cy="24" rx="19.5" ry="10.8" transform="rotate(-28 24 24)" pathLength="100" />
-                    <ellipse class="boot-orbit boot-orbit-b" cx="24" cy="24" rx="19.5" ry="10.8" transform="rotate(28 24 24)" pathLength="100" />
+                    <path class="boot-orbit boot-orbit-a" d="M 6.78 33.15 A 19.5 10.8 -28 1 1 41.22 14.85 A 19.5 10.8 -28 1 1 6.78 33.15" />
+                    <path class="boot-orbit boot-orbit-b" d="M 6.78 14.85 A 19.5 10.8 28 1 1 41.22 33.15 A 19.5 10.8 28 1 1 6.78 14.85" />
                     <circle class="boot-core" cx="24" cy="24" r="3.4" />
                 </svg>
             </div>
@@ -61,6 +115,17 @@
             <div class="boot-line"><span></span></div>
         </div>
     </div>
+    <script>
+        if (document.documentElement.classList.contains('is-booting')) {
+            requestAnimationFrame(function () {
+                requestAnimationFrame(function () {
+                    var el = document.getElementById('bootIntro');
+                    if (el) el.classList.add('is-animating');
+                    window.__bmBootStartedAt = Date.now();
+                });
+            });
+        }
+    </script>
 
     <!-- Statischer, GPU-schonender Hintergrund ohne Blur-/Turbulence-Filter -->
     <div class="backdrop" aria-hidden="true"></div>
@@ -352,7 +417,7 @@
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
 
-    <script src="script.js?v=8" defer></script>
+    <script src="script.js?v=9" defer></script>
 </body>
 
 </html>
