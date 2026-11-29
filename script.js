@@ -166,12 +166,14 @@ const gradientArt = (label) => {
 };
 
 /* Aus dem vollformatigen Cover die kleine Variante ableiten
-   (assets/covers/x.jpg -> assets/covers/thumbs/x-96.jpg / -200@2x.jpg) */
+   (assets/covers/x.jpg -> assets/covers/thumbs/x-96.jpg / x-200@2x.jpg).
+   96 px = Listen, 200 px = 2x-Variante für scharfe Displays. */
+const THUMB_SIZES = { 96: '96', 200: '200@2x' };
 const thumbFor = (src, size = 96) => {
     const match = /^(.*\/)covers\/([^/]+)\.jpg$/.exec(src);
     if (!match) return src;
     const [, prefix, name] = match;
-    return `${prefix}covers/thumbs/${name}-${size}.jpg`;
+    return `${prefix}covers/thumbs/${name}-${THUMB_SIZES[size] || size}.jpg`;
 };
 
 const artFor = (track) => {
@@ -271,7 +273,8 @@ const LS = {
     settings: 'bm.settings.v1',
     stats: 'bm.stats.v1',
     durations: 'bm.durations.v1',
-    recent: 'bm.recent.v1'
+    recent: 'bm.recent.v1',
+    timer: 'bm.timer.v1'
 };
 
 const read = (key, fallback) => {
@@ -678,7 +681,7 @@ function setArt(el, src, { thumb = false } = {}) {
         return;
     }
     const two = thumbFor(src, 200);
-    el.innerHTML = `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" decoding="async">`;
+    el.innerHTML = `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" decoding="async" onerror="this.onerror=null;this.src='${esc(src)}'">`;
 }
 
 const setArtBg = (el, src) => {
@@ -978,10 +981,59 @@ const timer = {
     duration: settings.preset * 60,
     remaining: settings.preset * 60,
     state: 'idle',
+    /* Wanduhr-Zeit (ms seit Epoche), damit eine Session auch einen Reload,
+       einen App-Neustart oder das Wegwischen der PWA übersteht. */
     endsAt: 0,
     lastSaved: 0,
     raf: null
 };
+
+/* Session-Zustand sichern — bewusst klein und häufig geschrieben. */
+function saveTimer() {
+    write(LS.timer, {
+        state: timer.state,
+        duration: timer.duration,
+        remaining: timer.state === 'running' ? Math.max(0, timer.endsAt - Date.now()) / 1000 : timer.remaining,
+        endsAt: timer.endsAt
+    });
+}
+
+/* Beim Start wiederherstellen. Lief die Session, während die App zu war,
+   wird die verstrichene Zeit angerechnet statt sie zu verschenken. */
+function restoreTimer() {
+    const saved = read(LS.timer, null);
+    if (!saved || !saved.state) return false;
+    const duration = Number(saved.duration) || timer.duration;
+    if (saved.state === 'running') {
+        const remaining = Math.max(0, (Number(saved.endsAt) || 0) - Date.now()) / 1000;
+        if (remaining <= 0) {
+            /* Während der Abwesenheit abgelaufen: Session galt als abgeschlossen. */
+            timer.state = 'idle';
+            timer.duration = duration;
+            timer.remaining = duration;
+            write(LS.timer, null);
+            return false;
+        }
+        timer.duration = duration;
+        timer.remaining = remaining;
+        timer.state = 'running';
+        timer.endsAt = Number(saved.endsAt);
+        return true;
+    }
+    if (saved.state === 'paused') {
+        timer.duration = duration;
+        timer.remaining = Math.min(duration, Math.max(0, Number(saved.remaining) || 0));
+        timer.state = 'paused';
+        return true;
+    }
+    if (saved.state === 'done') {
+        timer.duration = duration;
+        timer.remaining = 0;
+        timer.state = 'done';
+        return true;
+    }
+    return false;
+}
 
 const RING_C = 2 * Math.PI * 146;
 const GOAL_C = 2 * Math.PI * 74;
@@ -1016,7 +1068,8 @@ function startTimer() {
     }
     if (audio.paused) audio.play().catch(() => {});
     timer.state = 'running';
-    timer.endsAt = performance.now() + timer.remaining * 1000;
+    timer.endsAt = Date.now() + timer.remaining * 1000;
+    saveTimer();
     startTimerLoop();
     renderTimer();
     toast('Fokus-Session gestartet', 'i-timer');
@@ -1028,6 +1081,7 @@ function startTimer() {
 function pauseTimer() {
     timer.state = 'paused';
     stopTimerLoop();
+    saveTimer();
     renderTimer();
 }
 
@@ -1042,6 +1096,7 @@ function resetTimer(silent) {
     timer.state = 'idle';
     timer.remaining = timer.duration;
     stopTimerLoop();
+    write(LS.timer, null);
     renderTimer();
     if (!silent) toast('Timer zurückgesetzt');
 }
@@ -1054,7 +1109,7 @@ function startTimerLoop() {
     let previous = timer.remaining;
     const step = () => {
         if (timer.state !== 'running') return;
-        const remaining = (timer.endsAt - performance.now()) / 1000;
+        const remaining = (timer.endsAt - Date.now()) / 1000;
         const delta = Math.max(0, previous - remaining);
         previous = remaining;
         timer.remaining = Math.max(0, remaining);
@@ -1072,6 +1127,8 @@ function startTimerLoop() {
         if (now - lastStats > 1000) {
             updateStatsSurfaces();
             lastStats = now;
+            /* Grober Takt reicht: 1× pro Sekunde für einen Neustart sichern. */
+            saveTimer();
         }
         timer.raf = requestAnimationFrame(step);
     };
@@ -1086,6 +1143,7 @@ function stopTimerLoop() {
 function completeSession() {
     timer.state = 'done';
     stopTimerLoop();
+    saveTimer();
     stats.sessions = (stats.sessions || 0) + 1;
     saveStats();
     renderTimer();
@@ -1399,7 +1457,7 @@ const coverImg = (src, { small = true, lazy = true, sizes } = {}) => {
     const one = thumbFor(src, 96);
     const two = thumbFor(src, 200);
     const width = sizes || '52px';
-    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt=""${loading} decoding="async">`;
+    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt=""${loading} decoding="async" onerror="this.onerror=null;this.src='${esc(src)}'">`;
 };
 
 function playlistCover(pl) {
@@ -2467,6 +2525,9 @@ function handleAction(action, el) {
         case 'open-focus':
             openFocusMode();
             return;
+        case 'check-update':
+            if (window.bmCheckUpdate) window.bmCheckUpdate();
+            return;
         case 'queue-jump':
             playQueueAt(Number(el.dataset.index));
             return;
@@ -2881,6 +2942,13 @@ function init() {
     timer.duration = settings.preset * 60;
     timer.remaining = settings.preset * 60;
 
+    /* Laufende oder pausierte Session aus der letzten Sitzung zurückholen.
+       Das ist auch für Auto-Updates wichtig: ein Reload darf keine
+       Fokus-Session vernichten. */
+    if (restoreTimer() && timer.state === 'running') {
+        startTimerLoop();
+    }
+
     window.addEventListener('hashchange', () => {
         closePlayer();
         closeOverlays();
@@ -2908,6 +2976,7 @@ function init() {
 
     window.addEventListener('pagehide', () => {
         saveStats();
+        saveTimer();
         probe.queue = [];
     });
 
@@ -2933,12 +3002,181 @@ function init() {
     /* URL-Sync für Nav */
     if (!location.hash) history.replaceState(null, '', '#/');
 
+    /* Versionsanzeige ist unabhängig vom Service Worker — sie soll auch dann
+       stimmen, wenn die Registrierung scheitert (z. B. im privaten Modus). */
+    paintVersionLabel();
+
     /* PWA: Service Worker registrieren (nur über http/https) */
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-        window.addEventListener('load', () => {
-            navigator.serviceWorker.register('sw.js').catch(() => { /* offline nicht verfügbar */ });
-        });
+        window.addEventListener('load', () => setupUpdater());
     }
+}
+
+/* --------------------------------------------------------------------------
+   Automatische Updates
+   --------------------------------------------------------------------------
+   Die App-Shell läuft „Netzwerk zuerst“, ist online also ohnehin frisch.
+   Zusätzlich prüft die App beim Start, beim Zurückkehren in den Vordergrund
+   und alle 30 Minuten nach einer neuen SW-Version. Findet sie eine, übernimmt
+   sie diese und lädt einmal neu — Playlists, Favoriten und Statistiken liegen
+   in localStorage und bleiben dabei unberührt.
+
+   Läuft gerade Musik, wird der Reload verschoben, bis sie pausiert: ein
+   Update soll niemals mitten in einen Track grätschen.
+   -------------------------------------------------------------------------- */
+const APP_VERSION = '2026.11.29';
+
+function paintVersionLabel() {
+    const label = $('#updateLabel');
+    if (label) label.textContent = `Version ${APP_VERSION}`;
+}
+
+/* Manueller Anstoß — wichtig für installierte Apps, die lange im Hintergrund
+   lagen: ein Tipp genügt. Gibt es keinen Service Worker (privater Modus,
+   älterer Browser), holt ein Reload die frische Version direkt vom Netz. */
+window.bmCheckUpdate = async () => {
+    if (requestUpdateCheck) {
+        requestUpdateCheck();
+        return;
+    }
+    if (!navigator.onLine) {
+        toast('Offline — Update-Prüfung später', 'i-download');
+        return;
+    }
+    flushState();
+    location.reload();
+};
+const UPDATE_CHECK_MS = 30 * 60 * 1000;
+const RELOAD_FLAG = 'bm.reloadedAt';
+let updatePending = false;
+let reloading = false;
+/* Wird von setupUpdater gesetzt; ohne Service Worker bleibt der Rückfall aktiv. */
+let requestUpdateCheck = null;
+
+/* Vor dem Reload alles hart sichern, damit offene Änderungen nicht verloren gehen. */
+function flushState() {
+    try {
+        saveSettings();
+        write(LS.playlists, playlists);
+        write(LS.likes, [...liked]);
+        write(LS.stats, stats);
+        write(LS.durations, durations);
+        write(LS.recent, recent);
+        saveTimer();
+    } catch (err) { /* Speicher voll — was geschrieben ist, bleibt geschrieben */ }
+}
+
+function takeUpdate() {
+    if (!updatePending) return;
+    /* Nicht mitten in laufende Musik neu laden. */
+    if (!audio.paused && currentTrack()) return;
+    if (reloading) return;
+    reloading = true;
+    const last = Number(sessionStorage.getItem(RELOAD_FLAG) || 0);
+    if (Date.now() - last < 15000) return;  /* Schleifenschutz */
+    sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
+    flushState();
+    location.reload();
+}
+
+function setupUpdater() {
+    const sw = navigator.serviceWorker;
+    /* Nur eine bereits kontrollierte Seite muss neu laden. Bei der allerersten
+       Installation hat die Seite noch keinen Controller — dort wäre ein
+       Reload unnötig und würde die User Experience stören. */
+    const hadController = !!sw.controller;
+    let registration = null;
+    let checking = false;
+
+    const paintUpdateLabel = () => {
+        const label = $('#updateLabel');
+        if (!label) return;
+        label.textContent = updatePending ? 'Neue Version bereit' : `Version ${APP_VERSION}`;
+        const dot = $('#updateDot');
+        if (dot) dot.classList.toggle('is-fresh', updatePending);
+    };
+
+    const requestUpdate = () => {
+        if (!hadController) return;
+        if (!updatePending) toast('Neue Version wird nach der Wiedergabe geladen', 'i-download');
+        updatePending = true;
+        paintUpdateLabel();
+        takeUpdate();
+    };
+
+    /* Der Versions-Button übergibt hierher, sobald ein Service Worker da ist. */
+    requestUpdateCheck = async () => {
+        paintUpdateLabel();
+        if (!navigator.onLine) {
+            toast('Offline — Update-Prüfung später', 'i-download');
+            return;
+        }
+        toast('Prüfe auf neue Version …', 'i-download');
+        if (!registration) {
+            try { registration = await sw.register('sw.js'); } catch (err) { /* egal */ }
+        }
+        checking = false;
+        await check();
+        /* Der SW antwortet über 'message'/'controllerchange'; bleibt es ruhig,
+           ist die App bereits aktuell. */
+        window.setTimeout(() => {
+            if (!updatePending) toast(`Aktuell — Version ${APP_VERSION}`, 'i-check');
+        }, 1600);
+    };
+
+    const watch = (worker) => {
+        if (!worker) return;
+        const settle = () => {
+            if (worker.state === 'activated') requestUpdate();
+        };
+        if (worker.state === 'activated') requestUpdate();
+        worker.addEventListener('statechange', settle);
+    };
+
+    const check = async () => {
+        if (!registration || checking || !navigator.onLine) return;
+        checking = true;
+        try {
+            await registration.update();
+            if (registration.waiting) requestUpdate();
+            if (registration.installing) watch(registration.installing);
+        } catch (err) { /* offline oder Update-Server nicht erreichbar */ }
+        checking = false;
+    };
+
+    sw.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'bm:update') requestUpdate();
+    });
+
+    sw.addEventListener('controllerchange', requestUpdate);
+
+    /* Ein Update wartet auf das Ende der Wiedergabe. */
+    audio.addEventListener('pause', () => {
+        if (updatePending) window.setTimeout(takeUpdate, 400);
+    });
+
+    const boot = async () => {
+        try {
+            registration = await sw.register('sw.js');
+            watch(registration.installing || registration.waiting);
+            if (registration.waiting) requestUpdate();
+
+            window.setInterval(check, UPDATE_CHECK_MS);
+
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') check();
+            });
+
+            window.addEventListener('online', check);
+            window.addEventListener('pageshow', (event) => {
+                if (event.persisted) check();
+            });
+            paintUpdateLabel();
+            check();
+        } catch (err) { /* offline nicht verfügbar */ }
+    };
+
+    boot();
 }
 
 if (document.readyState === 'loading') {

@@ -63,6 +63,7 @@ Alle Daten liegen lokal im Browser (`localStorage`):
 - `bm.stats.v1` — Fokusminuten pro Tag, Sessions
 - `bm.durations.v1` — bekannte Track-Längen
 - `bm.recent.v1` — zuletzt gehört
+- `bm.timer.v1` — laufende oder pausierte Fokus-Session
 
 Bestehende Playlists aus der früheren Version (`musicAppPlaylists`) werden beim ersten
 Start automatisch übernommen.
@@ -82,6 +83,28 @@ Start automatisch übernommen.
 Ein Titelklick startet in derselben Geste einen sehr leisen Platzhalterklang
 (Brown Noise, 420 Hz Tiefpass). Sobald der Stream bereit ist, blendet er aus und der Track
 übernimmt. Titelwechsel werden weich überblendet, statt hart umzuschalten.
+
+## Updates
+
+Die App aktualisiert sich selbst — ohne Löschen, ohne Neuinstallation, ohne Datenverlust.
+
+- **App-Shell „Netzwerk zuerst“:** HTML, CSS und JS kommen online immer frisch vom Server.
+  Der Cache greift nur, wenn das Netz fehlt.
+- **Service Worker v5:** Eine neue Version installiert sich im Hintergrund, übernimmt sofort
+  (`skipWaiting` + `clients.claim`) und meldet sich bei der Seite.
+- **Ein Reload, danach nichts:** Die Seite lädt genau einmal neu. Ein Schutz verhindert
+  Reload-Schleifen, und eine erste Installation löst nie einen Reload aus.
+- **Nie mitten in der Musik:** Läuft gerade ein Track, wartet das Update auf die Pause und
+  zeigt das mit einem Hinweis an.
+- **Timer übersteht das Update:** Fokus-Sessions werden mit Endzeitpunkt gespeichert. Nach
+  dem Reload (oder nach dem Wegwischen der App) läuft die Session weiter — inklusive der
+  Zeit, die die App geschlossen war.
+- **Daten bleiben:** Playlists, Favoriten, Statistiken und Einstellungen liegen in
+  `localStorage` und werden durch Updates nicht angefasst. Vor jedem Reload wird der
+  Zustand zusätzlich hart gesichert.
+- **Manuell prüfen:** Im Fokus-Modus unten auf „Version …“ tippen. Praktisch für installierte
+  Apps, die lange im Hintergrund lagen. Automatisch geprüft wird beim Start, beim Zurückkehren
+  in den Vordergrund und alle 30 Minuten.
 
 ## Hinweise
 
