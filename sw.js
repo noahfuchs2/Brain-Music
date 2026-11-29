@@ -1,18 +1,9 @@
 /* Brain Music — Focus Studio
-   Service Worker: App-Shell & Cover cachen, Audio nie cachen.
-
-   Update-Verhalten
-   ----------------
-   · Die App-Shell (HTML/CSS/JS) läuft „Netzwerk zuerst“: online ist der Stand
-     immer frisch, offline greift der Cache.
-   · Eine neue Version wird im Hintergrund installiert und übernimmt sofort
-     (skipWaiting + clients.claim). Die Seite lädt sich danach einmal selbst neu.
-   · Cover und Icons bleiben „Cache zuerst“, damit Listen sofort stehen.
-   · Nutzerdaten (Playlists, Favoriten, Statistiken) liegen in localStorage und
-     werden durch Updates nie angefasst.
+   Service Worker: App-Shell & Cover cachen, Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v6';
+const VERSION = 'brain-music-v7';
+const NETWORK_TIMEOUT_MS = 2200;
 
 const SHELL = [
     './',
@@ -49,7 +40,6 @@ const MEDIA = [
     './assets/covers/thumbs/coding-focus-200@2x.jpg'
 ];
 
-/* Shell-Update sofort an offene Tabs melden. */
 const notifyClients = async () => {
     const clients = await self.clients.matchAll({ type: 'window' });
     clients.forEach((client) => client.postMessage({ type: 'bm:update', version: VERSION }));
@@ -58,8 +48,6 @@ const notifyClients = async () => {
 self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
         const cache = await caches.open(VERSION);
-        /* Shell ist Pflicht, Medien sind Kür — ein fehlendes Cover darf das
-           Update nicht blockieren. */
         await cache.addAll(SHELL).catch(() => {});
         await Promise.all(MEDIA.map((file) => cache.add(file).catch(() => {})));
         await self.skipWaiting();
@@ -75,8 +63,19 @@ self.addEventListener('activate', (event) => {
     })());
 });
 
-/* Prüft, ob eine Anfrage zur App-Shell gehört (dann Netzwerk zuerst). */
 const isShell = (url) => /\.(?:html|css|js|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
+
+function fetchAndCache(request, cacheKey, event) {
+    const networkPromise = fetch(request).then(async (response) => {
+        if (response && response.ok) {
+            const copy = response.clone();
+            const writePromise = caches.open(VERSION).then((cache) => cache.put(cacheKey, copy)).catch(() => {});
+            event.waitUntil(writePromise);
+        }
+        return response;
+    });
+    return networkPromise;
+}
 
 self.addEventListener('fetch', (event) => {
     const request = event.request;
@@ -90,43 +89,41 @@ self.addEventListener('fetch', (event) => {
     }
 
     /* Audio-Streams niemals abfangen (Range-Requests/Seeking). */
-    if (/\.(mp3|m4a|ogg|wav)$/i.test(url.pathname) || url.hostname.endsWith('dropbox.com')) {
+    if (
+        /\.(mp3|m4a|ogg|wav)$/i.test(url.pathname) ||
+        url.hostname.endsWith('dropbox.com') ||
+        url.hostname.endsWith('dropboxusercontent.com')
+    ) {
         return;
     }
 
-    /* Nur eigene Dateien sind cachebar. */
     if (url.origin !== location.origin) return;
 
-    /* Navigation: Netzwerk zuerst, offline die gecachte Shell. */
-    if (request.mode === 'navigate') {
+    if (request.mode === 'navigate' || isShell(url)) {
+        const cacheKey = request.mode === 'navigate' ? './index.html' : request;
         event.respondWith((async () => {
-            try {
-                const response = await fetch(request);
-                const cache = await caches.open(VERSION);
-                cache.put('./index.html', response.clone());
-                return response;
-            } catch (err) {
-                const cached = await caches.match('./index.html') || await caches.match('./');
-                return cached || Response.error();
-            }
-        })());
-        return;
-    }
+            const cachedPromise = caches.match(cacheKey).then((res) => res || (request.mode === 'navigate' ? caches.match('./') : null));
+            const networkPromise = fetchAndCache(request, cacheKey, event);
 
-    /* Shell-Dateien: Netzwerk zuerst, Cache als Rückfallebene. So ist nach einem
-       Deployment sofort der neue Code aktiv — ohne auf einen Reload zu warten. */
-    if (isShell(url)) {
-        event.respondWith((async () => {
-            const cached = await caches.match(request);
-            try {
-                const response = await fetch(request);
-                if (response && response.ok) {
-                    const cache = await caches.open(VERSION);
-                    cache.put(request, response.clone());
+            const cached = await cachedPromise;
+            if (!cached) {
+                try {
+                    return await networkPromise;
+                } catch (err) {
+                    return Response.error();
                 }
-                return response;
+            }
+
+            /* Netzwerk bevorzugt, aber mit schnellem Timeout-Fallback bei träger Leitung */
+            try {
+                const winner = await Promise.race([
+                    networkPromise,
+                    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), NETWORK_TIMEOUT_MS))
+                ]);
+                return winner || cached;
             } catch (err) {
-                return cached || Response.error();
+                networkPromise.catch(() => {});
+                return cached;
             }
         })());
         return;
@@ -137,12 +134,7 @@ self.addEventListener('fetch', (event) => {
         const cached = await caches.match(request);
         if (cached) return cached;
         try {
-            const response = await fetch(request);
-            if (response && response.ok) {
-                const cache = await caches.open(VERSION);
-                cache.put(request, response.clone());
-            }
-            return response;
+            return await fetchAndCache(request, request, event);
         } catch (err) {
             return Response.error();
         }
