@@ -49,7 +49,7 @@ script.js            Daten, Playback-Engine, Timer, Ambient-Engine, Router, View
 sw.js                Service Worker (App-Shell-Cache, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
 assets/covers/       Cover der kuratierten Sammlungen
-assets/icons/        App-Icons (192/384/512, Apple Touch, Maskable)
+assets/icons/        App-Icons (192/384/512 inkl. maskable, Apple Touch, Favicon)
 ```
 
 ## Speicherung
