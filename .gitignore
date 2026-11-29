@@ -1,0 +1,13 @@
+# QA / lokale Testumgebung
+.qa/
+.devcheck/
+node_modules/
+
+# Betriebssystem & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs
+*.log
