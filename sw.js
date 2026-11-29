@@ -2,14 +2,14 @@
    Service Worker: App-Shell & Cover cachen, Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v7';
+const VERSION = 'brain-music-v8';
 const NETWORK_TIMEOUT_MS = 2200;
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css',
-    './script.js',
+    './styles.css?v=8',
+    './script.js?v=8',
     './manifest.json',
     './assets/icons/favicon.ico',
     './assets/icons/icon-512.png',
@@ -48,7 +48,11 @@ const notifyClients = async () => {
 self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
         const cache = await caches.open(VERSION);
-        await cache.addAll(SHELL).catch(() => {});
+        await Promise.all(
+            SHELL.map((file) => fetch(file, { cache: 'no-cache' })
+                .then((res) => (res && res.ok ? cache.put(file, res) : null))
+                .catch(() => {}))
+        );
         await Promise.all(MEDIA.map((file) => cache.add(file).catch(() => {})));
         await self.skipWaiting();
     })());
@@ -65,8 +69,11 @@ self.addEventListener('activate', (event) => {
 
 const isShell = (url) => /\.(?:html|css|js|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
 
-function fetchAndCache(request, cacheKey, event) {
-    const networkPromise = fetch(request).then(async (response) => {
+function fetchAndCache(request, cacheKey, event, revalidate = false) {
+    const fetchPromise = revalidate
+        ? fetch(request.url, { cache: 'no-cache' })
+        : fetch(request);
+    const networkPromise = fetchPromise.then(async (response) => {
         if (response && response.ok) {
             const copy = response.clone();
             const writePromise = caches.open(VERSION).then((cache) => cache.put(cacheKey, copy)).catch(() => {});
@@ -103,7 +110,7 @@ self.addEventListener('fetch', (event) => {
         const cacheKey = request.mode === 'navigate' ? './index.html' : request;
         event.respondWith((async () => {
             const cachedPromise = caches.match(cacheKey).then((res) => res || (request.mode === 'navigate' ? caches.match('./') : null));
-            const networkPromise = fetchAndCache(request, cacheKey, event);
+            const networkPromise = fetchAndCache(request, cacheKey, event, true);
 
             const cached = await cachedPromise;
             if (!cached) {

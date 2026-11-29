@@ -71,11 +71,21 @@ body {
     overflow-x: hidden;
 }
 
-/* Scroll-Sperre ohne position:fixed-Reflow und ohne Touch-Scroll in Overlays zu blockieren */
+/* Scroll-Sperre ohne position:fixed-Reflow und ohne Hintergrund-Scrollbar in Vollbild-Overlays */
 html.overlay-open,
-html.overlay-open body {
-    overflow: hidden;
+html.overlay-open body,
+body.no-scroll {
+    overflow: hidden !important;
     overscroll-behavior: none;
+    scrollbar-width: none;
+}
+
+html.overlay-open::-webkit-scrollbar,
+html.overlay-open body::-webkit-scrollbar,
+body.no-scroll::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
 }
 
 h1, h2, h3, h4, p {
@@ -170,6 +180,243 @@ input::selection {
         radial-gradient(60% 55% at 88% 104%, rgba(96, 144, 120, .09), transparent 70%),
         radial-gradient(50% 45% at 30% 96%, rgba(255, 122, 80, .05), transparent 72%),
         #0a0908;
+}
+
+/* ---------- Studio-Startanimation (sub-sekündlich, GPU-kompositiert) ---------- */
+.boot-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 400;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background:
+        radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .11), rgba(255, 168, 76, .02) 48%, transparent 72%),
+        #0a0908;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity .38s cubic-bezier(.16, 1, .3, 1), transform .42s cubic-bezier(.16, 1, .3, 1), visibility .42s;
+}
+
+html:not(.is-booting):not(.is-entering) .boot-intro {
+    display: none;
+}
+
+.boot-intro.is-passthrough {
+    pointer-events: none;
+}
+
+.boot-intro.is-leaving {
+    opacity: 0;
+    visibility: hidden;
+    transform: scale(1.02);
+    pointer-events: none;
+}
+
+.boot-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    text-align: center;
+    user-select: none;
+}
+
+.boot-mark {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 20px;
+    background: linear-gradient(155deg, rgba(255, 180, 92, .14), rgba(255, 180, 92, .03));
+    border: 1px solid rgba(255, 180, 92, .24);
+    box-shadow: 0 22px 48px -18px rgba(0, 0, 0, .85), inset 0 1px 0 rgba(255, 255, 255, .1);
+    animation: boot-mark-rise .52s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+.boot-mark svg {
+    width: 40px;
+    height: 40px;
+    overflow: visible;
+}
+
+.boot-halo {
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    border: 1px solid rgba(255, 180, 92, .34);
+    opacity: 0;
+    pointer-events: none;
+    animation: boot-halo-pulse .85s cubic-bezier(.16, 1, .3, 1) .08s forwards;
+}
+
+.boot-orbit {
+    stroke: var(--accent);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+}
+
+.boot-orbit-a {
+    animation: boot-orbit-draw .62s cubic-bezier(.22, 1, .36, 1) .04s forwards;
+}
+
+.boot-orbit-b {
+    opacity: .56;
+    animation: boot-orbit-draw .64s cubic-bezier(.22, 1, .36, 1) .12s forwards;
+}
+
+.boot-core {
+    fill: var(--accent);
+    transform-origin: 24px 24px;
+    animation: boot-core-bloom .48s cubic-bezier(.16, 1, .3, 1) .18s both;
+}
+
+.boot-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    animation: boot-copy-in .5s cubic-bezier(.16, 1, .3, 1) .12s both;
+}
+
+.boot-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: .24em;
+    text-transform: uppercase;
+    color: var(--text);
+    padding-left: .24em;
+}
+
+.boot-sub {
+    font-family: var(--font-display);
+    font-style: italic;
+    font-size: 18px;
+    line-height: 1.15;
+    color: var(--accent);
+    letter-spacing: .01em;
+}
+
+.boot-line {
+    width: 72px;
+    height: 1.5px;
+    border-radius: 999px;
+    background: rgba(255, 246, 235, .08);
+    overflow: hidden;
+    animation: boot-copy-in .4s ease .16s both;
+}
+
+.boot-line span {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, transparent, var(--accent), #ffd9a8, var(--accent), transparent);
+    transform: scaleX(0);
+    transform-origin: center;
+    animation: boot-line-sweep .62s cubic-bezier(.22, 1, .36, 1) .12s forwards;
+}
+
+@keyframes boot-mark-rise {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(.94);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes boot-halo-pulse {
+    0% {
+        opacity: 0;
+        transform: scale(.92);
+    }
+    35% {
+        opacity: .55;
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.36);
+    }
+}
+
+@keyframes boot-orbit-draw {
+    to {
+        stroke-dashoffset: 0;
+    }
+}
+
+@keyframes boot-core-bloom {
+    from {
+        opacity: 0;
+        transform: scale(0);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+@keyframes boot-copy-in {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@keyframes boot-line-sweep {
+    from {
+        transform: scaleX(0);
+    }
+    to {
+        transform: scaleX(1);
+    }
+}
+
+/* Sanfter, gestaffelter Studio-Aufbau direkt beim Ausblenden des Intros */
+html.is-booting .app {
+    opacity: 0;
+}
+
+html.is-entering .sidebar,
+html.is-entering .tabbar {
+    animation: studio-reveal .46s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+html.is-entering .route-view:not([hidden]) .view-head,
+html.is-entering .route-view:not([hidden]) .detail-back,
+html.is-entering .route-view:not([hidden]) .detail-hero {
+    animation: studio-reveal .48s cubic-bezier(.16, 1, .3, 1) .03s both;
+}
+
+html.is-entering .route-view:not([hidden]) .focus-hero,
+html.is-entering .route-view:not([hidden]) .toolbar,
+html.is-entering .route-view:not([hidden]) .stat-cards {
+    animation: studio-reveal .52s cubic-bezier(.16, 1, .3, 1) .08s both;
+}
+
+html.is-entering .route-view:not([hidden]) .section {
+    animation: studio-reveal .54s cubic-bezier(.16, 1, .3, 1) .14s both;
+}
+
+@keyframes studio-reveal {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
 }
 
 /* ---------- Layout ---------- */
@@ -449,6 +696,9 @@ body.is-buffering .status-dot {
 @keyframes view-in {
     from {
         opacity: 0;
+    }
+    to {
+        opacity: 1;
     }
 }
 
@@ -1318,6 +1568,7 @@ input[type="range"]:active::-webkit-slider-thumb {
 
 .collection-art {
     position: relative;
+    width: 100%;
     aspect-ratio: 1;
     border-radius: var(--radius-md);
     overflow: hidden;
@@ -3041,6 +3292,8 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     z-index: 110;
     display: flex;
     flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -3048,7 +3301,8 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     transition: opacity .22s var(--ease), transform .24s var(--ease), visibility .24s;
     background: radial-gradient(100% 100% at 50% 0%, #171310 0%, #0a0908 55%, #070605 100%);
     overflow: hidden;
-    overscroll-behavior: contain;
+    overscroll-behavior: none;
+    touch-action: none;
 }
 
 .focus-mode.open {
@@ -3103,22 +3357,24 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: clamp(20px, 4vh, 36px);
+    gap: clamp(12px, 2.4vh, 26px);
+    gap: clamp(12px, 2.4dvh, 26px);
     flex: 1;
-    padding: 0 20px calc(24px + var(--safe-bottom));
+    padding: 0 20px calc(18px + var(--safe-bottom));
     min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    -webkit-overflow-scrolling: touch;
-    touch-action: pan-y;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
 }
 
 .focus-ring-wrap {
     position: relative;
     display: grid;
     place-items: center;
-    width: min(70vw, 46vh, 380px);
+    width: min(68vw, 38vh, 340px);
+    width: min(68vw, 38dvh, 340px);
     aspect-ratio: 1;
+    flex-shrink: 1;
 }
 
 .focus-ring {
