@@ -1,7 +1,7 @@
 /* Brain Music — Focus Studio
    Service Worker: App-Shell & Cover cachen, Audio nie cachen. */
 
-const VERSION = 'brain-music-v3';
+const VERSION = 'brain-music-v4';
 const SHELL = [
     './',
     './index.html',
@@ -19,7 +19,19 @@ const SHELL = [
     './assets/covers/ambient-space.jpg',
     './assets/covers/night-drive.jpg',
     './assets/covers/creative-flow.jpg',
-    './assets/covers/coding-focus.jpg'
+    './assets/covers/coding-focus.jpg',
+    './assets/covers/thumbs/deep-work-96.jpg',
+    './assets/covers/thumbs/deep-work-200@2x.jpg',
+    './assets/covers/thumbs/lofi-sessions-96.jpg',
+    './assets/covers/thumbs/lofi-sessions-200@2x.jpg',
+    './assets/covers/thumbs/ambient-space-96.jpg',
+    './assets/covers/thumbs/ambient-space-200@2x.jpg',
+    './assets/covers/thumbs/night-drive-96.jpg',
+    './assets/covers/thumbs/night-drive-200@2x.jpg',
+    './assets/covers/thumbs/creative-flow-96.jpg',
+    './assets/covers/thumbs/creative-flow-200@2x.jpg',
+    './assets/covers/thumbs/coding-focus-96.jpg',
+    './assets/covers/thumbs/coding-focus-200@2x.jpg'
 ];
 
 self.addEventListener('install', (event) => {

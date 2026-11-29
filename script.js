@@ -165,6 +165,15 @@ const gradientArt = (label) => {
     return `<div class="grad-art" style="background:linear-gradient(150deg,hsl(${hue} 46% 34%),hsl(${(hue + 42) % 360} 38% 17%))">${esc(label.slice(0, 2).toUpperCase())}</div>`;
 };
 
+/* Aus dem vollformatigen Cover die kleine Variante ableiten
+   (assets/covers/x.jpg -> assets/covers/thumbs/x-96.jpg / -200@2x.jpg) */
+const thumbFor = (src, size = 96) => {
+    const match = /^(.*\/)covers\/([^/]+)\.jpg$/.exec(src);
+    if (!match) return src;
+    const [, prefix, name] = match;
+    return `${prefix}covers/thumbs/${name}-${size}.jpg`;
+};
+
 const artFor = (track) => {
     if (track.genre === 'Electronic' || track.genre === 'Techno') return COVERS.coding;
     if (track.genre === 'Cinematic') return COVERS.night;
@@ -377,37 +386,90 @@ function playContext(ids, startIndex = 0, context = {}) {
     playback.context = context;
     playback.history = [];
     playback.errors = 0;
-    loadCurrent(true);
+    loadCurrent(true, { immediate: true });
     renderQueue();
 }
 
 function playQueueAt(index) {
     if (index < 0 || index >= playback.queue.length) return;
     playback.index = index;
-    loadCurrent(true);
+    loadCurrent(true, { immediate: true });
 }
 
-function loadCurrent(autoplay) {
-    const track = currentTrack();
-    if (!track) return;
-    audio.src = track.src;
-    try { audio.currentTime = 0; } catch (err) { /* noch nicht geladen */ }
-    audio.load();
-    if (settings.volume !== undefined) audio.volume = settings.volume;
+let fadeTimer = null;
+
+/* Weiches Ein-/Ausblenden: verhindert das Knacken beim Titelwechsel. */
+function fadeTo(target, ms, onDone) {
+    if (fadeTimer) clearInterval(fadeTimer);
+    const from = audio.volume;
+    const to = clamp(target, 0, 1);
+    if (Math.abs(from - to) < 0.01 || !isFinite(ms) || ms <= 0) {
+        audio.volume = to;
+        if (onDone) onDone();
+        return;
+    }
+    const steps = Math.max(1, Math.round(ms / 16));
+    let step = 0;
+    fadeTimer = setInterval(() => {
+        step++;
+        audio.volume = clamp(from + (to - from) * (step / steps), 0, 1);
+        if (step >= steps) {
+            clearInterval(fadeTimer);
+            fadeTimer = null;
+            if (onDone) onDone();
+        }
+    }, 16);
+}
+
+function updateTrackMeta(track) {
     saveNowPlaying();
     registerPlay(track);
     syncPlayer();
     renderQueueIfVisible();
-    if (autoplay) {
-        audio.play().catch(() => {
+    if (document.title.indexOf(track.name) !== 0) document.title = `${track.name} · Brain Music`;
+    updateMediaSession(track);
+}
+
+/* Platzhalter-Klang läuft sofort hörbar, während der erste Track ankommt. */
+function playWithPlaceholder(soft) {
+    startPlaceholder();
+    audio.volume = soft ? 0 : settings.volume;
+    const pending = audio.play();
+    if (pending && pending.catch) {
+        pending.catch((err) => {
+            /* Unterbrechung durch einen neuen Titel ist kein echter Fehler. */
+            if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
+            stopPlaceholder();
             toast('Wiedergabe blockiert — bitte erneut tippen.');
             syncPlayer();
         });
     }
-    if (document.title.indexOf(track.name) !== 0) {
-        document.title = `${track.name} · Brain Music`;
+}
+
+function loadCurrent(autoplay, { soft = false, immediate = false } = {}) {
+    const track = currentTrack();
+    if (!track) return;
+
+    const swap = () => {
+        audio.src = track.src;
+        audio.load();
+        updateTrackMeta(track);
+        if (autoplay) playWithPlaceholder(soft && !immediate);
+    };
+
+    if (immediate) {
+        /* Sobald etwas hörbar ist, wird das Knacken des Quellenwechsels ausgeblendet.
+           Direkt nach einem Klick darf kein Warten entstehen. */
+        if (!audio.paused) fadeTo(0, 120, swap);
+        else swap();
+        return;
     }
-    updateMediaSession(track);
+
+    if (soft && !audio.paused) {
+        fadeTo(0, 180, swap);
+    } else {
+        swap();
+    }
 }
 
 function togglePlay() {
@@ -417,8 +479,14 @@ function togglePlay() {
         return;
     }
     if (audio.paused) {
-        audio.play().catch(() => toast('Wiedergabe blockiert.'));
+        const pending = audio.play();
+        if (audio.readyState < 3) startPlaceholder();
+        pending.catch(() => {
+            stopPlaceholder();
+            toast('Wiedergabe blockiert.');
+        });
     } else {
+        stopPlaceholder();
         audio.pause();
     }
 }
@@ -464,6 +532,7 @@ function prevTrack() {
 function seekTo(ratio) {
     if (!audio.duration || !isFinite(audio.duration) || audio.duration <= 0) return;
     audio.currentTime = clamp(ratio, 0, 0.999) * audio.duration;
+    if (audio.readyState < 3 && !audio.paused) startPlaceholder();
     updateSeekUI();
 }
 
@@ -474,6 +543,10 @@ function setVolume(value) {
     saveSettings();
     updateVolumeUI();
     if (audio.muted && v > 0) audio.muted = false;
+    if (placeholder.playing && placeholder.gain && ambient.ctx) {
+        const level = Math.max(0.05, v * 0.085);
+        placeholder.gain.gain.setTargetAtTime(level, ambient.ctx.currentTime, 0.1);
+    }
 }
 
 function toggleLike(id) {
@@ -540,7 +613,7 @@ function syncPlayer() {
         $('#miniTitle').textContent = t.name;
         $('#miniSub').textContent = `${t.genre}${t.bpm ? ` · ${t.bpm} BPM` : ''}`;
         if ($('#miniArt').dataset.track !== String(t.id)) {
-            setArt($('#miniArt'), t.cover);
+            setArt($('#miniArt'), t.cover, { thumb: true });
             $('#miniArt').dataset.track = String(t.id);
         }
         $('#playerTitle').textContent = t.name;
@@ -554,7 +627,7 @@ function syncPlayer() {
         $('#playerContext').textContent = ctxLabel;
         const nowArt = $('#focusArt');
         if (nowArt && nowArt.dataset.track !== String(t.id)) {
-            setArt(nowArt, t.cover);
+            setArt(nowArt, t.cover, { thumb: true });
             nowArt.dataset.track = String(t.id);
         }
         const nowTitle = $('#focusNowTitle');
@@ -598,9 +671,14 @@ function syncPlayer() {
     updateConnection();
 }
 
-function setArt(el, src) {
+function setArt(el, src, { thumb = false } = {}) {
     if (!el) return;
-    el.innerHTML = `<img src="${esc(src)}" alt="" loading="lazy">`;
+    if (thumb) {
+        el.innerHTML = coverImg(src);
+        return;
+    }
+    const two = thumbFor(src, 200);
+    el.innerHTML = `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" decoding="async">`;
 }
 
 const setArtBg = (el, src) => {
@@ -708,6 +786,49 @@ function noiseBuffer(ctx, kind) {
     return buffer;
 }
 
+/* Rausch-Buffer einmalig erzeugen und wiederverwenden (viel schneller als pro Kachel neu). */
+function getNoiseBuffer(ctx, kind) {
+    ambient.buffers = ambient.buffers || {};
+    if (!ambient.buffers[kind]) ambient.buffers[kind] = noiseBuffer(ctx, kind);
+    return ambient.buffers[kind];
+}
+
+/* Modulations-LFOs laufen nur, wenn der Klang hörbar ist.
+   Dauerhaft laufende Oszillatoren kosten auf dem iPhone spürbar Akku. */
+function startModulation(entry, ctx) {
+    if (entry.lfos && entry.lfos.length) return;
+    const { id, shaper, filter } = entry;
+    const lfos = [];
+    const add = (freq, amount, target) => {
+        const lfo = ctx.createOscillator();
+        const depth = ctx.createGain();
+        lfo.type = 'sine';
+        lfo.frequency.value = freq;
+        depth.gain.value = amount;
+        lfo.connect(depth).connect(target);
+        lfo.start();
+        lfos.push(lfo);
+    };
+
+    if (id === 'fire') add(0.7, 0.26, shaper.gain);
+    else if (id === 'cafe') add(0.16, 0.18, shaper.gain);
+    else if (id === 'waves') {
+        add(0.08, 300, filter.frequency);
+        add(0.05, 0.22, shaper.gain);
+    }
+    entry.lfos = lfos;
+}
+
+function stopModulation(entry) {
+    if (!entry.lfos) return;
+    entry.lfos.forEach((lfo) => {
+        try { lfo.stop(); } catch (err) { /* bereits gestoppt */ }
+        try { lfo.disconnect(); } catch (err) { /* noop */ }
+    });
+    entry.lfos = [];
+    entry.shaper.gain.value = 1;
+}
+
 function buildAmbient(id) {
     const ctx = ambientContext();
     if (!ctx) return null;
@@ -717,7 +838,7 @@ function buildAmbient(id) {
     master.connect(ctx.destination);
 
     const source = ctx.createBufferSource();
-    source.buffer = noiseBuffer(ctx, id === 'rain' ? 'white' : 'brown');
+    source.buffer = getNoiseBuffer(ctx, id === 'rain' ? 'white' : 'brown');
     source.loop = true;
 
     const filter = ctx.createBiquadFilter();
@@ -735,51 +856,66 @@ function buildAmbient(id) {
         filter.type = 'lowpass';
         filter.frequency.value = 900;
         source.connect(filter).connect(shaper);
-        const lfo = ctx.createOscillator();
-        const lfoGain = ctx.createGain();
-        lfo.frequency.value = 0.7;
-        lfoGain.gain.value = 0.26;
-        lfo.connect(lfoGain).connect(shaper.gain);
-        lfo.start();
     } else if (id === 'cafe') {
         filter.type = 'bandpass';
         filter.frequency.value = 480;
         filter.Q.value = 0.6;
         source.connect(filter).connect(shaper);
-        const lfo = ctx.createOscillator();
-        const lfoGain = ctx.createGain();
-        lfo.frequency.value = 0.16;
-        lfoGain.gain.value = 0.18;
-        lfo.connect(lfoGain).connect(shaper.gain);
-        lfo.start();
     } else {
         filter.type = 'lowpass';
         filter.frequency.value = 520;
         source.connect(filter).connect(shaper);
-        const lfo = ctx.createOscillator();
-        const lfoGain = ctx.createGain();
-        lfo.frequency.value = 0.08;
-        lfoGain.gain.value = 300;
-        lfo.connect(lfoGain).connect(filter.frequency);
-        lfo.start();
-        const swell = ctx.createOscillator();
-        const swellGain = ctx.createGain();
-        swell.frequency.value = 0.05;
-        swellGain.gain.value = 0.22;
-        swell.connect(swellGain).connect(shaper.gain);
-        swell.start();
     }
 
     shaper.connect(master);
     source.start();
 
-    const entry = { master, source, gain: shaper };
+    const entry = { id, master, source, shaper, filter, lfos: [] };
     ambient.nodes[id] = entry;
     return entry;
 }
 
 function ambientLevel(id) {
     return ambient.levels[id] || 0;
+}
+
+/* Platzhalter-Klang, bis der erste Track gepuffert ist.
+   Startet im selben Klick-Handler wie audio.play(), also ohne Sperre. */
+const placeholder = { gain: null, playing: false };
+
+function startPlaceholder() {
+    if (placeholder.playing) return;
+    const ctx = ambientContext();
+    if (!ctx) return;
+    try {
+        if (!placeholder.gain) {
+            const src = ctx.createBufferSource();
+            src.buffer = getNoiseBuffer(ctx, 'brown');
+            src.loop = true;
+            const filter = ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.value = 420;
+            const gain = ctx.createGain();
+            gain.gain.value = 0;
+            src.connect(filter).connect(gain).connect(ctx.destination);
+            src.start();
+            placeholder.gain = gain;
+            placeholder.src = src;
+        }
+        placeholder.playing = true;
+        const level = Math.max(0.05, settings.volume * 0.085);
+        placeholder.gain.gain.cancelScheduledValues(ctx.currentTime);
+        placeholder.gain.gain.setTargetAtTime(level, ctx.currentTime, 0.12);
+    } catch (err) { /* optional */ }
+}
+
+function stopPlaceholder() {
+    if (!placeholder.playing || !placeholder.gain) return;
+    placeholder.playing = false;
+    const ctx = ambient.ctx;
+    if (!ctx) return;
+    placeholder.gain.gain.cancelScheduledValues(ctx.currentTime);
+    placeholder.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.18);
 }
 
 function setAmbient(id, level) {
@@ -791,13 +927,17 @@ function setAmbient(id, level) {
     if (v > 0) {
         const entry = ambient.nodes[id] || buildAmbient(id);
         if (entry) {
+            const ctx = ambient.ctx;
+            startModulation(entry, ctx);
             const target = Math.pow(v, 1.6) * 0.5;
-            entry.master.gain.cancelScheduledValues(ambient.ctx.currentTime);
-            entry.master.gain.setTargetAtTime(target, ambient.ctx.currentTime, 0.25);
+            entry.master.gain.cancelScheduledValues(ctx.currentTime);
+            entry.master.gain.setTargetAtTime(target, ctx.currentTime, 0.25);
         }
     } else if (ambient.nodes[id] && ambient.ctx) {
         const entry = ambient.nodes[id];
-        entry.master.gain.setTargetAtTime(0, ambient.ctx.currentTime, 0.2);
+        const ctx = ambient.ctx;
+        entry.master.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
+        stopModulation(entry);
     }
     syncAmbientUI();
 }
@@ -1251,7 +1391,16 @@ function registerContext(ctx) {
     return key;
 }
 
-const coverImg = (src) => `<img src="${esc(src)}" alt="" loading="lazy">`;
+const coverImg = (src, { small = true, lazy = true, sizes } = {}) => {
+    const loading = lazy ? ' loading="lazy"' : '';
+    if (!small) {
+        return `<img src="${esc(src)}" alt=""${loading} decoding="async">`;
+    }
+    const one = thumbFor(src, 96);
+    const two = thumbFor(src, 200);
+    const width = sizes || '52px';
+    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt=""${loading} decoding="async">`;
+};
 
 function playlistCover(pl) {
     const ids = pl.trackIds.filter((id) => TRACK_BY_ID.has(id));
@@ -1544,7 +1693,7 @@ function renderCollections() {
                 ${MIXES.map((mix, i) => `
                     <div class="collection-card">
                         <div class="collection-art">
-                            <a class="cover-link" href="#/mix/${mix.id}" aria-label="${esc(mix.title)} öffnen">${coverImg(mix.cover)}</a>
+                            <a class="cover-link" href="#/mix/${mix.id}" aria-label="${esc(mix.title)} öffnen">${coverImg(mix.cover, { sizes: '(max-width: 760px) 40vw, 260px' })}</a>
                             ${i === 0 ? `<span class="collection-badge">${icon('i-sparkles')} Empfohlen</span>` : ''}
                             <button class="collection-play" data-action="play-mix" data-mix="${mix.id}" aria-label="${esc(mix.title)} abspielen">${icon('i-play')}</button>
                         </div>
@@ -1771,7 +1920,7 @@ function renderDetail(type, id) {
         view.innerHTML = `
             <a class="detail-back" href="#/collections">${icon('i-arrow-left')} Sammlungen</a>
             <div class="detail-hero view-enter">
-                <div class="detail-cover">${coverImg(mix.cover)}</div>
+                <div class="detail-cover">${coverImg(mix.cover, { sizes: 'min(300px, 60vw)' })}</div>
                 <div class="detail-info">
                     <p class="eyebrow" style="margin-bottom:0">${icon(mix.icon)} Kuratierte Sammlung</p>
                     <h1>${esc(mix.title)}</h1>
@@ -2513,8 +2662,20 @@ document.addEventListener('keydown', (event) => {
 
 /* Audio events */
 audio.addEventListener('play', () => { syncPlayer(); syncFocusMode(); });
-audio.addEventListener('pause', () => { syncPlayer(); syncFocusMode(); });
-audio.addEventListener('timeupdate', updateSeekUI);
+audio.addEventListener('pause', () => {
+    stopPlaceholder();
+    syncPlayer();
+    syncFocusMode();
+});
+/* Fortschritt über rAF statt bei jedem timeupdate neu layouten. */
+let seekFrame = 0;
+audio.addEventListener('timeupdate', () => {
+    if (seekFrame) return;
+    seekFrame = requestAnimationFrame(() => {
+        seekFrame = 0;
+        updateSeekUI();
+    });
+});
 audio.addEventListener('loadedmetadata', () => {
     const t = currentTrack();
     if (t && audio.duration && isFinite(audio.duration) && audio.duration > 1) {
@@ -2543,7 +2704,9 @@ audio.addEventListener('ended', () => {
 });
 audio.addEventListener('playing', () => {
     playback.errors = 0;
+    stopPlaceholder();
     ensureAmbientNodes();
+    if (audio.volume < settings.volume - 0.02) fadeTo(settings.volume, 420);
 });
 
 function ensureAmbientNodes() {
@@ -2561,6 +2724,7 @@ audio.addEventListener('canplay', () => setBuffering(false));
 audio.addEventListener('pause', () => setBuffering(false));
 audio.addEventListener('error', () => {
     const t = currentTrack();
+    stopPlaceholder();
     setBuffering(false);
     playback.errors = (playback.errors || 0) + 1;
     if (!navigator.onLine) {

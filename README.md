@@ -48,7 +48,8 @@ styles.css           Design-System (Tokens, Komponenten, Responsive, A11y)
 script.js            Daten, Playback-Engine, Timer, Ambient-Engine, Router, Views
 sw.js                Service Worker (App-Shell-Cache, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
-assets/covers/       Cover der kuratierten Sammlungen
+assets/covers/       Cover der kuratierten Sammlungen (900 × 900)
+assets/covers/thumbs/ Vorschaubilder für Listen (96 px, 200 px für Retina)
 assets/icons/        App-Icons (192/384/512 inkl. maskable, Apple Touch, Favicon)
 ```
 
@@ -65,6 +66,22 @@ Alle Daten liegen lokal im Browser (`localStorage`):
 
 Bestehende Playlists aus der früheren Version (`musicAppPlaylists`) werden beim ersten
 Start automatisch übernommen.
+
+## Mobile Feinschliff
+
+- **Safe Areas:** `viewport-fit=cover` plus `env(safe-area-inset-*)` in `.view`, `.tabbar`,
+  `.mini`, `.player`, `.focus-head` und `.overlay` halten Statusleiste, Notch und Home-Indikator frei.
+- **Narrow Phones (≤ 460 px):** Hero-Timer und Aktionen stapeln, Karten-Playbuttons sitzen
+  oben rechts über dem Cover, Listenzeilen fallen auf vier Spalten zurück.
+- **Touch:** `@media (hover: none)` hält alle Playbuttons sichtbar, da es kein Hover gibt.
+- **Performance:** Korn- und Aurora-Animationen ruhen auf Touch-Geräten, Bilder laden als
+  Thumbnails per `srcset`, der Fortschritt wird per `requestAnimationFrame` aktualisiert.
+
+## Sofortiges Feedback beim Abspielen
+
+Ein Titelklick startet in derselben Geste einen sehr leisen Platzhalterklang
+(Brown Noise, 420 Hz Tiefpass). Sobald der Stream bereit ist, blendet er aus und der Track
+übernimmt. Titelwechsel werden weich überblendet, statt hart umzuschalten.
 
 ## Hinweise
 
