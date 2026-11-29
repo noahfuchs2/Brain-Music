@@ -2,14 +2,14 @@
    Service Worker: App-Shell & Cover cachen, Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v8';
+const VERSION = 'brain-music-v9';
 const NETWORK_TIMEOUT_MS = 2200;
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=8',
-    './script.js?v=8',
+    './styles.css?v=9',
+    './script.js?v=9',
     './manifest.json',
     './assets/icons/favicon.ico',
     './assets/icons/icon-512.png',

@@ -858,7 +858,7 @@ function setArt(el, src, { thumb = false } = {}) {
         return;
     }
     const two = thumbFor(src, 200);
-    el.innerHTML = `<img src="${esc(src)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" decoding="async">`;
+    el.innerHTML = `<img src="${esc(src)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" loading="eager" decoding="sync">`;
 }
 
 function updateSeekUI() {
@@ -1672,15 +1672,35 @@ function navigate(hash) {
     renderRoute(false, false);
 }
 
+/* Gepinnte Image-Referenzen verhindern, dass iOS WebKit dekodierte Cover-Bitmaps
+   aus dem MemoryCache wirft, während #view-collections oder #view-detail [hidden] ist. */
+const pinnedCoverImages = [];
+function warmCoverBitmaps() {
+    if (pinnedCoverImages.length || typeof Image === 'undefined') return;
+    const urls = [];
+    for (const full of Object.values(COVERS)) {
+        urls.push(thumbFor(full, 96), thumbFor(full, 200), full);
+    }
+    for (const url of urls) {
+        const img = new Image();
+        img.decoding = 'sync';
+        img.src = url;
+        if (typeof img.decode === 'function') {
+            img.decode().catch(() => {});
+        }
+        pinnedCoverImages.push(img);
+    }
+}
+
 const coverImg = (src, { card = false, sizes } = {}) => {
     const two = thumbFor(src, 200);
     if (card) {
         const width = sizes || '(max-width: 760px) 46vw, 320px';
-        return `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="${width}" alt="" decoding="async">`;
+        return `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="${width}" alt="" loading="eager" decoding="sync">`;
     }
     const one = thumbFor(src, 96);
     const width = sizes || '52px';
-    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt="" decoding="async">`;
+    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt="" loading="eager" decoding="sync">`;
 };
 
 function playlistCover(pl, card = false) {
@@ -2381,8 +2401,39 @@ function renderRoute(keepPosition = false, force = false) {
         targetScroll = scrollPositions[route.name] || 0;
     }
 
-    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-    window.scrollTo(0, Math.min(targetScroll, maxScroll));
+    /* iOS-WebKit-Sofort-Repaint:
+       1) Laufendes UIScrollView-Momentum sauber abbrechen, damit scrollTo(0) nicht überschrieben wird.
+       2) Synchrones Layout erzwingen (offsetHeight), bevor scrollHeight bestimmt wird.
+       3) 1-Frame GPU-Layer-Flush auf dem Ziel-Container erzwingt sofortiges Tile-Painting
+          auch hinter backdrop-filter (.mini/.tabbar) ohne manuelles Scrollen. */
+    const rootEl = document.documentElement;
+    const lockOpen = rootEl.classList.contains('overlay-open');
+    if (!keepPosition && !lockOpen) {
+        rootEl.style.overflow = 'hidden';
+    }
+    if (targetEl) {
+        void targetEl.offsetHeight;
+    }
+    const maxScroll = Math.max(0, rootEl.scrollHeight - window.innerHeight);
+    const clampedScroll = Math.min(targetScroll, maxScroll);
+    window.scrollTo(0, clampedScroll);
+    rootEl.scrollTop = clampedScroll;
+    if (document.body) document.body.scrollTop = clampedScroll;
+    if (!keepPosition && !lockOpen) {
+        rootEl.style.overflow = '';
+    }
+
+    if (targetEl && typeof requestAnimationFrame === 'function') {
+        targetEl.style.webkitTransform = 'translateZ(0)';
+        targetEl.style.transform = 'translateZ(0)';
+        requestAnimationFrame(() => {
+            targetEl.style.webkitTransform = '';
+            targetEl.style.transform = '';
+            if (!keepPosition && Math.abs((window.scrollY || 0) - clampedScroll) > 2) {
+                window.scrollTo(0, clampedScroll);
+            }
+        });
+    }
     return true;
 }
 
@@ -3269,7 +3320,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.4';
+const APP_VERSION = '2026.11.29.5';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 const RELOAD_FLAG = 'bm.reloadedAt';
 let updatePending = false;
@@ -3403,28 +3454,56 @@ function runBootIntro() {
     const root = document.documentElement;
     const intro = $('#bootIntro');
     if (!intro || !root.classList.contains('is-booting')) {
-        root.classList.remove('is-booting', 'is-entering');
+        root.classList.remove('is-booting');
         if (intro) intro.remove();
         return;
     }
 
     let revealed = false;
+    let startedAt = Number(window.__bmBootStartedAt || 0);
+
+    const onEarlySkip = () => {
+        if (!startedAt || Date.now() - startedAt < 450) return;
+        reveal();
+    };
+
     const reveal = () => {
         if (revealed) return;
         revealed = true;
-        root.classList.remove('is-booting');
-        root.classList.add('is-entering');
-        intro.classList.add('is-leaving');
+        window.removeEventListener('pointerdown', onEarlySkip);
+        window.removeEventListener('keydown', onEarlySkip);
+        intro.classList.add('is-leaving', 'is-passthrough');
         window.setTimeout(() => {
             intro.remove();
-            root.classList.remove('is-entering');
-        }, 560);
+            root.classList.remove('is-booting');
+        }, 460);
     };
 
-    window.setTimeout(() => intro.classList.add('is-passthrough'), 440);
-    window.setTimeout(reveal, 640);
-    window.addEventListener('pointerdown', reveal, { once: true, passive: true });
-    window.addEventListener('keydown', reveal, { once: true });
+    const scheduleFromPaint = () => {
+        if (!intro.classList.contains('is-animating')) {
+            intro.classList.add('is-animating');
+        }
+        if (!startedAt) {
+            startedAt = Date.now();
+            window.__bmBootStartedAt = startedAt;
+        }
+        const elapsed = Math.max(0, Date.now() - startedAt);
+        const passDelay = Math.max(180, 740 - elapsed);
+        const revealDelay = Math.max(260, 960 - elapsed);
+
+        window.setTimeout(() => intro.classList.add('is-passthrough'), passDelay);
+        window.setTimeout(reveal, revealDelay);
+        window.addEventListener('pointerdown', onEarlySkip, { passive: true });
+        window.addEventListener('keydown', onEarlySkip);
+    };
+
+    if (intro.classList.contains('is-animating')) {
+        scheduleFromPaint();
+    } else if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(scheduleFromPaint));
+    } else {
+        scheduleFromPaint();
+    }
 }
 
 function init() {
@@ -3503,6 +3582,22 @@ function init() {
     renderTimer();
     updateSeekUI();
     runBootIntro();
+
+    /* Cover-Bitmaps im WebKit-MemoryCache pinnen & Sammlungen im Hintergrund vorrendern,
+       sodass der erste Wechsel zu Sammlungen / Detail auf dem iPhone in 0 ms da ist. */
+    const warmStudio = () => {
+        warmCoverBitmaps();
+        if (route.name !== 'collections' && dirtyViews.has('collections') && viewEls.collections) {
+            renderCollections();
+            dirtyViews.delete('collections');
+            syncPlayer();
+        }
+    };
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(warmStudio);
+    } else {
+        warmStudio();
+    }
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
         window.addEventListener('load', setupUpdater, { once: true });
