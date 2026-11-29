@@ -348,11 +348,14 @@ const settings = Object.assign({
 
 const saveSettings = () => write(LS.settings, settings);
 
-let liked = new Set(read(LS.likes, []).filter((id) => TRACK_BY_ID.has(id)));
-let durations = read(LS.durations, {});
-let recent = read(LS.recent, []).filter((id) => TRACK_BY_ID.has(id));
+const rawLikes = read(LS.likes, []);
+let liked = new Set((Array.isArray(rawLikes) ? rawLikes : []).filter((id) => TRACK_BY_ID.has(id)));
+const rawDurations = read(LS.durations, {});
+let durations = rawDurations && typeof rawDurations === 'object' && !Array.isArray(rawDurations) ? rawDurations : {};
+const rawRecent = read(LS.recent, []);
+let recent = (Array.isArray(rawRecent) ? rawRecent : []).filter((id) => TRACK_BY_ID.has(id));
 
-const stats = Object.assign({ days: {}, sessions: 0, plays: {} }, read(LS.stats, {}));
+const stats = Object.assign({ days: {}, sessions: 0, plays: {} }, read(LS.stats, {}) || {});
 
 /* Korrupte Tageswerte aus dem früheren performance.now()-Timer-Bug bereinigen */
 if (stats.days && typeof stats.days === 'object') {
@@ -390,6 +393,15 @@ if (!Array.isArray(playlists)) {
         });
     }
     write(LS.playlists, playlists);
+} else {
+    playlists = playlists
+        .filter((pl) => pl && typeof pl === 'object' && pl.id && pl.name)
+        .map((pl) => ({
+            id: String(pl.id),
+            name: String(pl.name).slice(0, 60),
+            trackIds: Array.isArray(pl.trackIds) ? pl.trackIds.filter((id) => TRACK_BY_ID.has(id)) : [],
+            createdAt: Number(pl.createdAt) || Date.now()
+        }));
 }
 
 const savePlaylists = () => write(LS.playlists, playlists);
@@ -1650,11 +1662,14 @@ const route = { name: 'home', param: null };
 const contexts = Object.create(null);
 
 function navigate(hash) {
-    if (location.hash === hash) {
-        renderRoute(false, true);
+    const target = hash || '#/';
+    if (location.hash === target) {
+        const changed = renderRoute(false, false);
+        if (!changed) window.scrollTo(0, 0);
         return;
     }
-    location.hash = hash;
+    history.pushState(null, '', target);
+    renderRoute(false, false);
 }
 
 const coverImg = (src, { card = false, sizes } = {}) => {
@@ -2309,15 +2324,18 @@ function parseHash() {
 function renderRoute(keepPosition = false, force = false) {
     const parsed = parseHash();
     const nextKey = parsed.param ? `${parsed.name}:${parsed.param.join(':')}` : parsed.name;
-    if (nextKey === currentRouteKey && !force && !dirtyViews.has(parsed.name)) {
+    const targetEl = viewEls[parsed.name];
+    const isEmpty = !targetEl || targetEl.childElementCount === 0;
+
+    if (nextKey === currentRouteKey && !force && !dirtyViews.has(parsed.name) && !isEmpty && targetEl && !targetEl.hidden) {
         return false;
     }
 
     const prevName = route.name;
     if (currentRouteKey && prevName !== 'detail') {
-        scrollPositions[prevName] = window.scrollY || 0;
+        scrollPositions[prevName] = Math.max(0, window.scrollY || 0);
     }
-    const savedScroll = window.scrollY || 0;
+    const savedScroll = Math.max(0, window.scrollY || 0);
 
     route.name = parsed.name;
     route.param = parsed.param;
@@ -2325,20 +2343,16 @@ function renderRoute(keepPosition = false, force = false) {
 
     updateNav();
 
-    /* Nur aktiven View-Container sichtbar schalten */
-    for (const [name, el] of Object.entries(viewEls)) {
-        if (el) el.hidden = name !== route.name;
-    }
-
+    /* Erst Inhalt sicherstellen, dann sichtbar schalten — verhindert leere Container */
     let didRender = false;
     if (route.name === 'detail') {
-        if (force || detailRenderedKey !== nextKey || dirtyViews.has('detail')) {
+        if (force || isEmpty || detailRenderedKey !== nextKey || dirtyViews.has('detail')) {
             renderDetail(route.param[0], route.param[1]);
             detailRenderedKey = nextKey;
             dirtyViews.delete('detail');
             didRender = true;
         }
-    } else if (force || dirtyViews.has(route.name)) {
+    } else if (force || isEmpty || dirtyViews.has(route.name)) {
         if (route.name === 'home') renderHome();
         else if (route.name === 'collections') renderCollections();
         else if (route.name === 'library') renderLibrary();
@@ -2347,19 +2361,28 @@ function renderRoute(keepPosition = false, force = false) {
         didRender = true;
     }
 
+    /* Nur aktiven View-Container sichtbar schalten */
+    for (const [name, el] of Object.entries(viewEls)) {
+        if (el) el.hidden = name !== route.name;
+    }
+
     if (didRender) {
         syncPlayer();
         updateStatsSurfaces();
         if (route.name === 'home') renderTimer();
     }
 
+    let targetScroll = 0;
     if (keepPosition) {
-        window.scrollTo(0, savedScroll);
+        targetScroll = savedScroll;
     } else if (route.name === 'detail') {
-        window.scrollTo(0, 0);
+        targetScroll = 0;
     } else {
-        window.scrollTo(0, scrollPositions[route.name] || 0);
+        targetScroll = scrollPositions[route.name] || 0;
     }
+
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    window.scrollTo(0, Math.min(targetScroll, maxScroll));
     return true;
 }
 
@@ -2378,6 +2401,7 @@ function syncScrollLock() {
         || focusModeEl.classList.contains('open')
         || !!(modalRoot && modalRoot.firstElementChild);
     document.documentElement.classList.toggle('overlay-open', anyOpen);
+    document.body.classList.toggle('no-scroll', anyOpen);
 }
 
 function openPlayer() {
@@ -3038,10 +3062,18 @@ document.addEventListener('click', (event) => {
     }
 
     const navA = event.target.closest('a[href^="#/"]');
-    if (navA) {
-        if (navA.dataset.nav) updateNav(navA.dataset.nav);
+    if (navA && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && navA.target !== '_blank') {
+        event.preventDefault();
+        const href = navA.getAttribute('href') || '#/';
+        if (navA.classList.contains('detail-back')) {
+            scrollPositions.collections = 0;
+        } else if (navA.dataset.nav && navA.dataset.nav === route.name) {
+            scrollPositions[navA.dataset.nav] = 0;
+        }
         closePlayer();
         closeOverlays();
+        navigate(href);
+        return;
     }
 
     if (activePopover && !event.target.closest('.popover') && !event.target.closest('[data-menu-anchor]')) {
@@ -3237,7 +3269,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.3';
+const APP_VERSION = '2026.11.29.4';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 const RELOAD_FLAG = 'bm.reloadedAt';
 let updatePending = false;
@@ -3365,9 +3397,41 @@ function setupUpdater() {
 }
 
 /* --------------------------------------------------------------------------
-   17 · Init
+   17 · Start-Choreografie & Init
    -------------------------------------------------------------------------- */
+function runBootIntro() {
+    const root = document.documentElement;
+    const intro = $('#bootIntro');
+    if (!intro || !root.classList.contains('is-booting')) {
+        root.classList.remove('is-booting', 'is-entering');
+        if (intro) intro.remove();
+        return;
+    }
+
+    let revealed = false;
+    const reveal = () => {
+        if (revealed) return;
+        revealed = true;
+        root.classList.remove('is-booting');
+        root.classList.add('is-entering');
+        intro.classList.add('is-leaving');
+        window.setTimeout(() => {
+            intro.remove();
+            root.classList.remove('is-entering');
+        }, 560);
+    };
+
+    window.setTimeout(() => intro.classList.add('is-passthrough'), 440);
+    window.setTimeout(reveal, 640);
+    window.addEventListener('pointerdown', reveal, { once: true, passive: true });
+    window.addEventListener('keydown', reveal, { once: true });
+}
+
 function init() {
+    try {
+        if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    } catch (err) { /* noop */ }
+
     const seekEl = $('#playerSeek');
     if (seekEl) {
         seekInit(seekEl, true);
@@ -3388,6 +3452,15 @@ function init() {
     const miniSeek = $('.mini-seek');
     if (miniSeek) seekInit(miniSeek, false);
 
+    /* Vollbild-Fokus-Modus darf weder selbst scrollen noch Hintergrund-Scroll durchreichen */
+    if (focusModeEl) {
+        const blockFocusScroll = (event) => {
+            if (focusModeEl.classList.contains('open')) event.preventDefault();
+        };
+        focusModeEl.addEventListener('wheel', blockFocusScroll, { passive: false });
+        focusModeEl.addEventListener('touchmove', blockFocusScroll, { passive: false });
+    }
+
     audio.volume = settings.volume;
     if (!PRESETS.includes(settings.preset)) settings.preset = 25;
     timer.duration = settings.preset * 60;
@@ -3399,12 +3472,13 @@ function init() {
 
     if (!location.hash) history.replaceState(null, '', '#/');
 
-    /* Einziger Hash-Listener — vermeidet den früheren doppelten Render pro Klick */
-    window.addEventListener('hashchange', () => {
+    const onRouteChange = () => {
         closePlayer();
         closeOverlays();
         renderRoute();
-    });
+    };
+    window.addEventListener('hashchange', onRouteChange);
+    window.addEventListener('popstate', onRouteChange);
 
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) {
@@ -3428,6 +3502,7 @@ function init() {
     updateVolumeUI();
     renderTimer();
     updateSeekUI();
+    runBootIntro();
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
         window.addEventListener('load', setupUpdater, { once: true });
