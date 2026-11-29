@@ -67,8 +67,15 @@ body {
     overflow-x: hidden;
 }
 
+/* Overlays sperren die Seite vollständig — auch das Gummiband-Scrollen
+   am Rand, das iOS sonst an den Hintergrund durchreicht. */
 body.no-scroll {
     overflow: hidden;
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    overscroll-behavior: none;
+    touch-action: none;
 }
 
 h1,
@@ -472,13 +479,13 @@ input {
 }
 
 .view-enter {
-    animation: view-in .5s var(--ease);
+    animation: view-in .16s ease-out;
 }
 
 @keyframes view-in {
     from {
         opacity: 0;
-        transform: translateY(10px);
+        transform: translateY(4px);
     }
 }
 
@@ -1519,9 +1526,21 @@ input[type="range"]:active::-webkit-slider-thumb {
     overflow: hidden;
 }
 
+/* Lange Listen: der Browser überspringt Layout und Paint für alles außerhalb
+   des Sichtfelds. Bewusst auf der Zeile statt auf der Liste — so bleiben
+   Hover, Fokus und rundes Clipping unangetastet. */
+@media (prefers-reduced-motion: no-preference) {
+    .track-list > .track-row {
+        content-visibility: auto;
+        contain-intrinsic-size: auto 59px;
+    }
+}
+
 .track-row {
     position: relative;
     display: grid;
+    min-height: 59px;
+    box-sizing: border-box;
     grid-template-columns: 34px 46px minmax(0, 1fr) 90px 62px 34px 36px;
     align-items: center;
     gap: 14px;
@@ -1601,6 +1620,8 @@ input[type="range"]:active::-webkit-slider-thumb {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    /* Keine eigene Compositing-Ebene pro Zeile — das kostet beim Reiterwechsel. */
+    transform: none;
 }
 
 .track-info {
@@ -1701,24 +1722,6 @@ input[type="range"]:active::-webkit-slider-thumb {
     opacity: 1;
 }
 
-.eq-bars {
-    display: inline-flex;
-    align-items: flex-end;
-    gap: 2px;
-    height: 14px;
-}
-
-.eq-bars span {
-    width: 2px;
-    border-radius: 1px;
-    background: var(--accent);
-    animation: eq 1s ease-in-out infinite;
-}
-
-.eq-bars span:nth-child(1) { height: 40%; animation-delay: -.2s; }
-.eq-bars span:nth-child(2) { height: 90%; animation-delay: -.5s; }
-.eq-bars span:nth-child(3) { height: 60%; animation-delay: -.8s; }
-.eq-bars span:nth-child(4) { height: 80%; animation-delay: -.3s; }
 
 @keyframes eq {
     0%, 100% { transform: scaleY(.35); }
@@ -2948,6 +2951,8 @@ input[type="range"]:active::-webkit-slider-thumb {
     transition: opacity .5s var(--ease), transform .6s var(--ease), visibility .6s;
     background: radial-gradient(100% 100% at 50% 0%, #171310 0%, #0a0908 55%, #070605 100%);
     overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
 }
 
 .focus-mode.open {
@@ -3007,6 +3012,10 @@ input[type="range"]:active::-webkit-slider-thumb {
     flex: 1;
     padding: 0 20px 8px;
     min-height: 0;
+    /* Lieber hier scrollen als den Hintergrund durchscheinen lassen. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
 }
 
 .focus-ring-wrap {
@@ -3768,15 +3777,30 @@ input[type="range"]:active::-webkit-slider-thumb {
     }
 }
 
-/* ---------- Loading shimmer for art ---------- */
-.track-art img,
-.pick-art img,
-.top-art img,
-.queue-item-art img,
-.mini-cover img {
+/* ---------- Lade-Platzhalter für Cover ----------
+   Läuft nur, solange das Bild noch nicht da ist: `:not([src])` trifft die
+   verzögert geladenen Listenbilder, und das Skript entfernt das Attribut
+   `loading-shimmer`, sobald das Bild steht. Ohne diese Begrenzung würden
+   79 Cover gleichzeitig dauerhaft animiert. */
+.track-art img:not([src]),
+.pick-art img:not([src]),
+.top-art img:not([src]),
+.queue-item-art img:not([src]),
+.mini-cover img:not([src]) {
     background: linear-gradient(100deg, rgba(255, 255, 255, .04) 30%, rgba(255, 255, 255, .09) 50%, rgba(255, 255, 255, .04) 70%);
     background-size: 200% 100%;
     animation: shimmer 1.6s linear infinite;
+}
+
+/* Auf Touch-Geräten bleibt der Platzhalter still (nur die Fläche, kein Lauf). */
+@media (hover: none), (pointer: coarse) {
+    .track-art img:not([src]),
+    .pick-art img:not([src]),
+    .top-art img:not([src]),
+    .queue-item-art img:not([src]),
+    .mini-cover img:not([src]) {
+        animation: none;
+    }
 }
 
 @keyframes shimmer {
@@ -3946,6 +3970,12 @@ body.is-buffering .connection-dot {
 /* Track-Zeilen: sanftes Einrasten des Covers */
 .track-row:hover .track-art img {
     transform: scale(1.06);
+}
+
+@media (hover: none) {
+    .track-row:hover .track-art img {
+        transform: none;
+    }
 }
 
 .track-art img {
@@ -4288,7 +4318,7 @@ input::selection {
     background: linear-gradient(90deg, rgba(255, 180, 92, .09), rgba(255, 255, 255, .025));
     text-align: left;
     transition: border-color .25s, background-color .25s, transform .2s var(--ease);
-    animation: view-in .4s var(--ease);
+    animation: view-in .16s ease-out;
 }
 
 .now-strip:hover {
@@ -4355,6 +4385,11 @@ input::selection {
 .now-strip-eq i:nth-child(2) { height: 90%; animation-delay: -.5s; }
 .now-strip-eq i:nth-child(3) { height: 55%; animation-delay: -.3s; }
 .now-strip-eq i:nth-child(4) { height: 75%; animation-delay: -.65s; }
+
+/* Pausiert die Anzeige, statt weiterzurechnen, wenn keine Musik läuft. */
+.now-strip-eq.paused i {
+    animation-play-state: paused;
+}
 
 .now-strip-eq.paused i {
     animation-play-state: paused;

@@ -84,6 +84,18 @@ Ein Titelklick startet in derselben Geste einen sehr leisen Platzhalterklang
 (Brown Noise, 420 Hz Tiefpass). Sobald der Stream bereit ist, blendet er aus und der Track
 übernimmt. Titelwechsel werden weich überblendet, statt hart umzuschalten.
 
+## Bedienung auf dem Telefon
+
+- **Fokus-Modus** lässt den Hintergrund stehen: Die Seite wird beim Öffnen fixiert und
+  beim Schließen an derselben Stelle wieder freigegeben, iOS-Gummiband inklusive.
+  Scrollt der Inhalt nicht in die Höhe, scrollt nur der Inhalt selbst — nie die Seite darunter.
+- **Kopf- und Fußzeile** halten Abstand zu Statusleiste und Home-Indikator.
+- **Reiterwechsel** sind auf sofort getrimmt: 160-ms-Einblendung statt 500 ms,
+  `content-visibility` für lange Listen, vorgeladene Icons und Bilder, die erst nach
+  dem ersten Frame angefordert werden.
+- **Hinweise** erscheinen nur noch für Fehler, Offline und Updates. Bestätigungen wie
+  „Sammlung erstellt“ oder „Mix gestartet“ entfallen — das sieht man direkt in der App.
+
 ## Updates
 
 Die App aktualisiert sich selbst — ohne Löschen, ohne Neuinstallation, ohne Datenverlust.

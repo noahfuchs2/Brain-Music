@@ -154,6 +154,37 @@ const shiftDay = (offset) => {
 
 const icon = (name, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#${name}"/></svg>`;
 
+/* In der Track-Liste (bis zu 79 Zeilen) kosten <use>-Verweise beim Parsen
+   spürbar Zeit. Hier stehen deshalb direkte Pfade — dieselben Formen wie im
+   Sprite, nur ohne Indirektion. */
+/* Listenbilder werden erst nach dem ersten Frame angefordert. Der
+   Reiterwechsel selbst bleibt so frei von Netzwerk- und Dekodierarbeit. */
+function revealSoon(root) {
+    if (!root) return;
+    const imgs = [...root.querySelectorAll('img[data-src]')];
+    if (!imgs.length) return;
+    const apply = () => imgs.forEach((img) => {
+        const src = img.dataset.src;
+        const srcset = img.dataset.srcset;
+        if (src) img.src = src;
+        if (srcset) img.srcset = srcset;
+        delete img.dataset.src;
+        delete img.dataset.srcset;
+    });
+    if ('requestAnimationFrame' in window) requestAnimationFrame(() => requestAnimationFrame(apply));
+    else setTimeout(apply, 32);
+}
+
+const ICONS = {
+    play: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>',
+    pause: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor"/></svg>',
+    heart: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.4-7.5-9.4A4.1 4.1 0 0 1 12 7.8a4.1 4.1 0 0 1 7.5 2.8c0 5-7.5 9.4-7.5 9.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
+    heartFill: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.4-7.5-9.4A4.1 4.1 0 0 1 12 7.8a4.1 4.1 0 0 1 7.5 2.8c0 5-7.5 9.4-7.5 9.4z" fill="currentColor"/></svg>',
+    more: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/></svg>'
+};
+
+const heartIcon = (filled) => (filled ? ICONS.heartFill : ICONS.heart);
+
 const hueFor = (str) => {
     let h = 0;
     for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) % 360;
@@ -557,10 +588,8 @@ function toggleLike(id) {
     if (!track) return;
     if (liked.has(track.id)) {
         liked.delete(track.id);
-        toast('Aus Favoriten entfernt');
     } else {
         liked.add(track.id);
-        toast('Zu Favoriten hinzugefügt', 'i-heart-fill');
     }
     write(LS.likes, [...liked]);
     syncLikeButtons();
@@ -594,6 +623,32 @@ function syncLikeButtons() {
 
 function setBuffering(on) {
     document.body.classList.toggle('is-buffering', !!on);
+}
+
+/* Zustand der Track-Zeilen angleichen. Wird bei jedem Reiterwechsel
+   aufgerufen, deshalb bewusst schlank. */
+let lastRowSignature = '';
+function syncCurrentRows(t, playing) {
+    const rows = document.querySelectorAll('[data-track-row]');
+    if (!rows.length) return;
+    /* Überspringen, wenn weder Titel noch Zustand noch Liste sich geändert
+       haben — der häufigste Fall beim reinen Reiterwechsel. Die DOM-Referenz
+       wird mitgeprüft, weil ein Neuaufbau der Liste eine neue Node erzeugt. */
+    const first = rows[0];
+    const signature = `${t ? t.id : 0}:${playing ? 1 : 0}:${rows.length}:${first.dataset.trackRow}`;
+    if (signature === lastRowSignature && first.dataset.synced === '1') return;
+    lastRowSignature = signature;
+    first.dataset.synced = '1';
+    rows.forEach((row) => {
+        const isCurrent = !!t && Number(row.dataset.trackRow) === t.id;
+        row.classList.toggle('is-current', isCurrent);
+        const mode = isCurrent && playing ? 'pause' : 'play';
+        const slot = row.querySelector('.track-play');
+        if (slot && slot.dataset.mode !== mode) {
+            slot.dataset.mode = mode;
+            slot.innerHTML = mode === 'pause' ? ICONS.pause : ICONS.play;
+        }
+    });
 }
 
 function syncPlayer() {
@@ -640,12 +695,9 @@ function syncPlayer() {
         updateMediaSession(t);
     }
 
-    $$('[data-track-row]').forEach((row) => {
-        const isCurrent = !!t && Number(row.dataset.trackRow) === t.id;
-        row.classList.toggle('is-current', isCurrent);
-        const use = row.querySelector('.track-play use');
-        if (use) use.setAttribute('href', isCurrent && playing ? '#i-pause' : '#i-play');
-    });
+    /* Nur die eine Zeile anfassen, in der sich etwas geändert hat — nicht
+       bei jedem Reiterwechsel alle 79 Zeilen. */
+    syncCurrentRows(t, playing);
 
     const nowLabel = $('[data-now-label]');
     if (nowLabel) nowLabel.textContent = playing ? 'Jetzt läuft' : 'Pausiert';
@@ -1072,7 +1124,6 @@ function startTimer() {
     saveTimer();
     startTimerLoop();
     renderTimer();
-    toast('Fokus-Session gestartet', 'i-timer');
     if (!focusModeEl.classList.contains('open')) {
         // keep the user on the page they are
     }
@@ -1092,13 +1143,12 @@ function resumeTimer() {
     renderTimer();
 }
 
-function resetTimer(silent) {
+function resetTimer() {
     timer.state = 'idle';
     timer.remaining = timer.duration;
     stopTimerLoop();
     write(LS.timer, null);
     renderTimer();
-    if (!silent) toast('Timer zurückgesetzt');
 }
 
 function startTimerLoop() {
@@ -1329,8 +1379,14 @@ function updateStatsSurfaces() {
 /* --------------------------------------------------------------------------
    9 · Kleine UI-Bausteine
    -------------------------------------------------------------------------- */
-function toast(message, iconName = 'i-check') {
+/* Hinweise erscheinen nur, wenn man das Ergebnis nicht ohnehin sieht:
+   Fehler, Offline, Update, Datenverlust-Risiko. Bestätigungen für Dinge,
+   die direkt in der Oberfläche passieren (Playlist erstellt, Mix gestartet,
+   Favorit gesetzt), gibt es bewusst nicht mehr — die sieht man ja. */
+function toast(message, iconName = 'i-check', ms = 2600) {
     if (!toastRoot) return;
+    /* Nicht stapeln: der neueste Hinweis ersetzt den alten. */
+    toastRoot.querySelectorAll('.toast').forEach((old) => old.remove());
     const el = document.createElement('div');
     el.className = 'toast';
     el.innerHTML = `<span class="toast-icon">${icon(iconName)}</span><span>${esc(message)}</span>`;
@@ -1338,7 +1394,7 @@ function toast(message, iconName = 'i-check') {
     setTimeout(() => {
         el.classList.add('out');
         setTimeout(() => el.remove(), 320);
-    }, 2800);
+    }, ms);
 }
 
 function closeOverlays(except) {
@@ -1449,15 +1505,21 @@ function registerContext(ctx) {
     return key;
 }
 
-const coverImg = (src, { small = true, lazy = true, sizes } = {}) => {
+const THUMB_ATTRS = 'loading="lazy" decoding="async" fetchpriority="low"';
+
+const coverImg = (src, { small = true, lazy = true, sizes, defer = false } = {}) => {
     const loading = lazy ? ' loading="lazy"' : '';
     if (!small) {
-        return `<img src="${esc(src)}" alt=""${loading} decoding="async">`;
+        return `<img src="${esc(src)}" alt=""${loading} decoding="async" onerror="this.onerror=null;this.src='${esc(src)}'">`;
     }
     const one = thumbFor(src, 96);
     const two = thumbFor(src, 200);
     const width = sizes || '52px';
-    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt=""${loading} decoding="async" onerror="this.onerror=null;this.src='${esc(src)}'">`;
+    /* defer: Adresse erst ablegen, gesetzt wird sie in revealSoon(). */
+    const attrs = defer
+        ? `data-src="${esc(one)}" data-srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}"`
+        : `src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}"`;
+    return `<img ${attrs} alt="" ${THUMB_ATTRS} onerror="this.onerror=null;this.src='${esc(src)}'">`;
 };
 
 function playlistCover(pl) {
@@ -1482,9 +1544,9 @@ function trackRowHTML(track, index, ctxKey) {
         <div class="track-row ${currentTrack() && currentTrack().id === track.id ? 'is-current' : ''}" data-track-row="${track.id}">
             <button class="track-index" data-action="play-track" data-ctx="${ctxKey}" data-index="${index}" aria-label="${esc(track.name)} abspielen">
                 <span class="num">${pad(index + 1)}</span>
-                <span class="track-play">${icon(isCurrent ? 'i-pause' : 'i-play')}</span>
+                <span class="track-play" data-mode="${isCurrent ? 'pause' : 'play'}">${isCurrent ? ICONS.pause : ICONS.play}</span>
             </button>
-            <span class="track-art">${coverImg(track.cover)}</span>
+            <span class="track-art">${coverImg(track.cover, { defer: true })}</span>
             <span class="track-info">
                 <span class="track-title">${esc(track.name)}</span>
                 <span class="track-sub">${esc(track.genre)}${track.bpm ? `<span class="sep"></span>${track.bpm} BPM` : ''}</span>
@@ -1492,10 +1554,10 @@ function trackRowHTML(track, index, ctxKey) {
             <span class="track-bpm">${plays ? `${plays}× gehört` : 'Neu'}</span>
             <span class="track-dur">${dur ? fmtClock(dur) : '–:––'}</span>
             <button class="icon-btn track-like ${liked.has(track.id) ? 'is-liked' : ''}" data-action="like" data-like-track="${track.id}" aria-label="Favorit" aria-pressed="${liked.has(track.id)}">
-                <svg class="ic"><use href="${liked.has(track.id) ? '#i-heart-fill' : '#i-heart'}"/></svg>
+                ${heartIcon(liked.has(track.id))}
             </button>
             <button class="icon-btn track-more" data-action="track-menu" data-track="${track.id}" data-menu-anchor aria-expanded="false" aria-label="Weitere Optionen">
-                ${icon('i-more')}
+                ${ICONS.more}
             </button>
         </div>`;
 }
@@ -1846,6 +1908,7 @@ function renderLibraryList() {
             <button class="btn btn-ghost" data-action="reset-library" style="margin-top:12px">Filter zurücksetzen</button>
         </div>`;
     }
+    revealSoon(listEl);
     syncPlayer();
 }
 
@@ -2090,18 +2153,45 @@ function updateNav() {
 /* --------------------------------------------------------------------------
    11 · Player UI / Queue
    -------------------------------------------------------------------------- */
+
+/* Scroll-Sperre für Overlays.
+   Auf iOS reicht `overflow: hidden` nicht — das Gummiband reicht weiter an die
+   Seite durch. Deshalb wird die Seite fixiert und die Position gemerkt, damit
+   beim Schließen nichts springt. */
+const scrollLock = { y: 0, count: 0 };
+
+function lockScroll() {
+    if (scrollLock.count === 0) {
+        scrollLock.y = window.scrollY || window.pageYOffset || 0;
+        document.body.style.top = `-${scrollLock.y}px`;
+        document.body.classList.add('no-scroll');
+    }
+    scrollLock.count++;
+}
+
+function unlockScroll() {
+    scrollLock.count = Math.max(0, scrollLock.count - 1);
+    if (scrollLock.count > 0) return;
+    const y = scrollLock.y;
+    document.body.classList.remove('no-scroll');
+    document.body.style.top = '';
+    window.scrollTo(0, y);
+}
+
 function openPlayer() {
     if (!currentTrack()) return;
     playerEl.classList.add('open');
     playerEl.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('no-scroll');
+    lockScroll();
     renderQueue();
 }
 
 function closePlayer() {
-    playerEl.classList.remove('open', 'show-queue');
-    playerEl.setAttribute('aria-hidden', 'true');
-    if (!focusModeEl.classList.contains('open')) document.body.classList.remove('no-scroll');
+    if (playerEl.classList.contains('open')) {
+        playerEl.classList.remove('open', 'show-queue');
+        playerEl.setAttribute('aria-hidden', 'true');
+        unlockScroll();
+    }
 }
 
 function renderQueue() {
@@ -2269,8 +2359,7 @@ function openPlaylistCreator(preselectedTrackId) {
                 playlists.push(pl);
                 savePlaylists();
                 overlay.remove();
-                toast('Sammlung erstellt', 'i-stack');
-                navigate(`#/playlist/${pl.id}`);
+                            navigate(`#/playlist/${pl.id}`);
             });
         }
     });
@@ -2314,8 +2403,7 @@ function openPlaylistEditor(plId) {
                 pl.trackIds = [...selected];
                 savePlaylists();
                 overlay.remove();
-                toast('Sammlung gespeichert', 'i-check');
-                renderRoute(true);
+                            renderRoute(true);
             });
         }
     });
@@ -2394,7 +2482,6 @@ function handleAction(action, el) {
                 return;
             }
             playContext(mix.tracks, 0, { id: mix.id, label: mix.title, cover: mix.cover, type: 'mix' });
-            toast(`„${mix.title}“ gestartet`, 'i-play');
             return;
         }
         case 'shuffle-mix': {
@@ -2404,8 +2491,7 @@ function handleAction(action, el) {
             settings.shuffle = true;
             saveSettings();
             playContext(mix.tracks, Math.floor(Math.random() * mix.tracks.length), mixContext(mix));
-            toast('Mix gemischt', 'i-shuffle');
-            return;
+                return;
         }
         case 'play-playlist': {
             const pl = playlists.find((p) => p.id === el.dataset.playlist);
@@ -2451,8 +2537,7 @@ function handleAction(action, el) {
                     playback.queue.splice(insertAt, 0, track.id);
                     if (playback.index < 0) playback.index = 0;
                     renderQueue();
-                    toast(`„${track.name}“ als Nächstes`);
-                } },
+                                } },
                 { icon: liked.has(track.id) ? 'i-heart-fill' : 'i-heart', label: liked.has(track.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten', action: () => toggleLike(track.id) },
                 { icon: 'i-stack', label: 'Zu Sammlung hinzufügen', action: () => openAddToPlaylist(track.id) }
             ]);
@@ -2475,8 +2560,7 @@ function handleAction(action, el) {
                         onConfirm: () => {
                             playlists = playlists.filter((p) => p.id !== pl.id);
                             savePlaylists();
-                            toast('Playlist gelöscht');
-                            if (location.hash === `#/playlist/${pl.id}`) navigate('#/collections');
+                                                if (location.hash === `#/playlist/${pl.id}`) navigate('#/collections');
                             else renderRoute(true);
                         }
                     });
@@ -2505,7 +2589,6 @@ function handleAction(action, el) {
                 stopTimerLoop();
             }
             setPreset(minutes);
-            toast(`${minutes}-Minuten-Session gewählt`, 'i-timer');
             return;
         }
         case 'timer-toggle':
@@ -2519,7 +2602,6 @@ function handleAction(action, el) {
             settings.goal = clamp((settings.goal || DEFAULT_GOAL) + step, 30, 480);
             saveSettings();
             updateStatsSurfaces();
-            toast(`Tagesziel: ${settings.goal} Minuten`, 'i-target');
             return;
         }
         case 'open-focus':
@@ -2542,8 +2624,7 @@ function handleAction(action, el) {
             playback.queue = currentId ? [currentId, ...rest] : rest;
             playback.index = 0;
             renderQueue();
-            toast('Warteschlange gemischt', 'i-shuffle');
-            return;
+                    return;
         }
         case 'queue-close':
             playerEl.classList.remove('show-queue');
@@ -2631,15 +2712,13 @@ document.addEventListener('click', (event) => {
             settings.shuffle = playback.shuffle;
             saveSettings();
             syncPlayer();
-            toast(playback.shuffle ? 'Zufällige Reihenfolge an' : 'Zufällige Reihenfolge aus', 'i-shuffle');
-        } else if (action === 'repeat') {
+            } else if (action === 'repeat') {
             playback.repeat = playback.repeat === 'off' ? 'all' : playback.repeat === 'all' ? 'one' : 'off';
             settings.repeat = playback.repeat;
             saveSettings();
             syncPlayer();
             const labels = { off: 'Wiederholen aus', all: 'Ganze Warteschlange wiederholen', one: 'Titel wiederholen' };
-            toast(labels[playback.repeat], 'i-repeat');
-        } else if (action === 'mute') {
+            } else if (action === 'mute') {
             audio.muted = !audio.muted;
             updateVolumeUI();
         } else if (action === 'seek') {
@@ -2825,7 +2904,7 @@ function openFocusMode() {
     renderFocusAmbient();
     focusModeEl.classList.add('open');
     focusModeEl.setAttribute('aria-hidden', 'false');
-    document.body.classList.add('no-scroll');
+    lockScroll();
     syncFocusMode();
     if (!currentTrack()) {
         const hint = $('#focusHint');
@@ -2834,9 +2913,10 @@ function openFocusMode() {
 }
 
 function closeFocusMode() {
+    if (!focusModeEl.classList.contains('open')) return;
     focusModeEl.classList.remove('open');
     focusModeEl.setAttribute('aria-hidden', 'true');
-    if (!playerEl.classList.contains('open')) document.body.classList.remove('no-scroll');
+    unlockScroll();
 }
 
 /* --------------------------------------------------------------------------
@@ -2965,7 +3045,6 @@ function init() {
     });
     window.addEventListener('online', () => {
         updateConnection();
-        toast('Wieder online', 'i-check');
         probe.seen.clear();
         setTimeout(probeVisibleDurations, 600);
     });
@@ -3111,7 +3190,6 @@ function setupUpdater() {
             toast('Offline — Update-Prüfung später', 'i-download');
             return;
         }
-        toast('Prüfe auf neue Version …', 'i-download');
         if (!registration) {
             try { registration = await sw.register('sw.js'); } catch (err) { /* egal */ }
         }
@@ -3119,9 +3197,6 @@ function setupUpdater() {
         await check();
         /* Der SW antwortet über 'message'/'controllerchange'; bleibt es ruhig,
            ist die App bereits aktuell. */
-        window.setTimeout(() => {
-            if (!updatePending) toast(`Aktuell — Version ${APP_VERSION}`, 'i-check');
-        }, 1600);
     };
 
     const watch = (worker) => {
