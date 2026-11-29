@@ -1,15 +1,17 @@
 /* Brain Music — Focus Studio
-   Service Worker: App-Shell sofort aus Cache liefern (verhindert weißen Lade-Flash auf iOS),
+   Service Worker: App-Shell in <1 ms aus memoiertem Cache liefern (0 weißer Lade-Flash auf iOS),
    im Hintergrund revalidieren und Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v10';
+const VERSION = 'brain-music-v11';
+let cacheRef = null;
+const getCache = () => cacheRef || (cacheRef = caches.open(VERSION));
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=10',
-    './script.js?v=10',
+    './styles.css?v=11',
+    './script.js?v=11',
     './manifest.json',
     './assets/icons/favicon.ico',
     './assets/icons/icon-512.png',
@@ -47,7 +49,7 @@ const notifyClients = async () => {
 
 self.addEventListener('install', (event) => {
     event.waitUntil((async () => {
-        const cache = await caches.open(VERSION);
+        const cache = await getCache();
         await Promise.all(
             SHELL.map((file) => fetch(file, { cache: 'no-cache' })
                 .then((res) => (res && res.ok ? cache.put(file, res) : null))
@@ -62,6 +64,7 @@ self.addEventListener('activate', (event) => {
     event.waitUntil((async () => {
         const keys = await caches.keys();
         await Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key)));
+        cacheRef = await caches.open(VERSION);
         await self.clients.claim();
         await notifyClients();
     })());
@@ -75,7 +78,7 @@ async function revalidateShell(request, cacheKey, prevResponse) {
         if (!fresh || !fresh.ok) return fresh;
         const freshCloneForCompare = fresh.clone();
         const freshCloneForCache = fresh.clone();
-        const cache = await caches.open(VERSION);
+        const cache = await getCache();
 
         let changed = false;
         if (prevResponse && request.mode === 'navigate') {
@@ -125,13 +128,12 @@ self.addEventListener('fetch', (event) => {
 
     if (url.origin !== location.origin) return;
 
-    /* App-Shell & HTML-Navigation: SOFORT aus lokalem Cache antworten (~1 ms -> 0 weißer Flash!),
-       parallel im Hintergrund gegen GitHub Pages revalidieren. */
     if (request.mode === 'navigate' || isShell(url)) {
         const cacheKey = request.mode === 'navigate' ? './index.html' : request;
         event.respondWith((async () => {
-            const cached = (await caches.match(cacheKey)) ||
-                (request.mode === 'navigate' ? await caches.match('./') : null);
+            const cache = await getCache();
+            const cached = (await cache.match(cacheKey)) ||
+                (request.mode === 'navigate' ? await cache.match('./') : null);
 
             if (cached) {
                 const cachedCopy = request.mode === 'navigate' ? cached.clone() : null;
@@ -145,15 +147,15 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    /* Medien (Cover, Icons, Splash): Cache zuerst, damit alles sofort steht. */
     event.respondWith((async () => {
-        const cached = await caches.match(request);
+        const cache = await getCache();
+        const cached = await cache.match(request);
         if (cached) return cached;
         try {
             const response = await fetch(request);
             if (response && response.ok) {
                 const copy = response.clone();
-                event.waitUntil(caches.open(VERSION).then((cache) => cache.put(request, copy)).catch(() => {}));
+                event.waitUntil(cache.put(request, copy).catch(() => {}));
             }
             return response;
         } catch (err) {
