@@ -12,7 +12,7 @@
      werden durch Updates nie angefasst.
 */
 
-const VERSION = 'brain-music-v5';
+const VERSION = 'brain-music-v6';
 
 const SHELL = [
     './',
