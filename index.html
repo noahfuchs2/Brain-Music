@@ -19,9 +19,8 @@
     <link rel="manifest" href="manifest.json">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <!-- Die sechs Cover-Thumbnails sind zusammen ~11 KB und werden sofort
-         gebraucht (Startseite und jede Liste zeigen sie). Vorladen verhindert
-         die leeren Kacheln beim ersten Aufbau. -->
+    <link rel="preconnect" href="https://www.dropbox.com" crossorigin>
+    <link rel="preconnect" href="https://dl.dropboxusercontent.com" crossorigin>
     <link rel="preload" href="assets/covers/thumbs/deep-work-96.jpg" as="image">
     <link rel="preload" href="assets/covers/thumbs/lofi-sessions-96.jpg" as="image">
     <link rel="preload" href="assets/covers/thumbs/ambient-space-96.jpg" as="image">
@@ -36,13 +35,8 @@
 </head>
 
 <body>
-    <!-- Ambient background -->
-    <div class="backdrop" aria-hidden="true">
-        <div class="aurora aurora-a"></div>
-        <div class="aurora aurora-b"></div>
-        <div class="aurora aurora-c"></div>
-        <div class="grain"></div>
-    </div>
+    <!-- Statischer, GPU-schonender Hintergrund ohne Blur-/Turbulence-Filter -->
+    <div class="backdrop" aria-hidden="true"></div>
 
     <div class="app">
         <!-- Sidebar -->
@@ -64,7 +58,7 @@
             </a>
 
             <nav class="nav" aria-label="Primär">
-                <a href="#/" class="nav-link" data-nav="home">
+                <a href="#/" class="nav-link active" data-nav="home">
                     <svg class="ic"><use href="#i-home" /></svg><span>Fokus</span>
                 </a>
                 <a href="#/collections" class="nav-link" data-nav="collections">
@@ -93,12 +87,19 @@
             <div class="sidebar-foot">
                 <span class="status-dot" id="connectionDot"></span>
                 <span id="connectionLabel">Bereit für Deep Work</span>
+                <button class="update-pill" id="updatePill" data-action="apply-update" hidden title="Neue Version laden">Neu laden</button>
             </div>
         </aside>
 
-        <!-- Main -->
+        <!-- Main mit persistenten View-Containern für sofortige Tab-Wechsel -->
         <div class="main">
-            <main id="view" class="view" tabindex="-1"></main>
+            <main id="view" class="view" tabindex="-1">
+                <div class="route-view" id="view-home" data-route-view="home"></div>
+                <div class="route-view" id="view-collections" data-route-view="collections" hidden></div>
+                <div class="route-view" id="view-library" data-route-view="library" hidden></div>
+                <div class="route-view" id="view-stats" data-route-view="stats" hidden></div>
+                <div class="route-view" id="view-detail" data-route-view="detail" hidden></div>
+            </main>
         </div>
     </div>
 
@@ -133,7 +134,7 @@
 
     <!-- Mobile tab bar -->
     <nav class="tabbar" aria-label="Navigation mobil">
-        <a href="#/" class="tab-link" data-nav="home"><svg class="ic"><use href="#i-home" /></svg><span>Fokus</span></a>
+        <a href="#/" class="tab-link active" data-nav="home"><svg class="ic"><use href="#i-home" /></svg><span>Fokus</span></a>
         <a href="#/collections" class="tab-link" data-nav="collections"><svg class="ic"><use href="#i-stack" /></svg><span>Sammlungen</span></a>
         <a href="#/library" class="tab-link" data-nav="library"><svg class="ic"><use href="#i-music" /></svg><span>Bibliothek</span></a>
         <a href="#/stats" class="tab-link" data-nav="stats"><svg class="ic"><use href="#i-chart" /></svg><span>Statistik</span></a>
@@ -262,20 +263,15 @@
                     <span class="focus-now-title" id="focusNowTitle">—</span>
                 </div>
                 <button class="icon-btn" data-player="toggle" aria-label="Wiedergabe">
-                    <svg class="ic" id="focusPlayIcon"><use href="#i-play" /></svg>
+                    <svg class="ic" id="focusPlayIcon"><use id="focusPlayUse" href="#i-play" /></svg>
+                </button>
+                <button class="icon-btn" data-player="next" aria-label="Nächster Titel">
+                    <svg class="ic"><use href="#i-next" /></svg>
                 </button>
             </div>
             <div class="focus-ambient" id="focusAmbient" aria-label="Ambient-Sounds"></div>
         </div>
-        <footer class="focus-foot">
-            <button class="focus-version" data-action="check-update" aria-label="Nach App-Update suchen">
-                <span class="status-dot" id="updateDot"></span>
-                <span id="updateLabel">Version prüfen</span>
-            </button>
-        </footer>
     </section>
-
-    <!-- Ambient mixer sheet for mobile (reuses home markup inline) -->
 
     <div id="modalRoot"></div>
     <div class="toast-root" id="toastRoot" aria-live="polite"></div>
@@ -329,7 +325,7 @@
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
 
-    <script src="script.js"></script>
+    <script src="script.js" defer></script>
 </body>
 
 </html>

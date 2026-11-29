@@ -2,7 +2,7 @@
 
 /* ==========================================================================
    Brain Music — Focus Studio
-   Vanilla JS SPA · no build step
+   High-performance Vanilla JS SPA · cached views · zero build step
    ========================================================================== */
 
 /* --------------------------------------------------------------------------
@@ -109,9 +109,10 @@ const AMBIENTS = [
 
 const PRESETS = [15, 25, 50];
 const DEFAULT_GOAL = 120;
+const FAV_CHIP = '♥ Favoriten';
 
 /* --------------------------------------------------------------------------
-   2 · Helfer
+   2 · Helfer & einmalig erzeugte Formatter
    -------------------------------------------------------------------------- */
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -121,8 +122,8 @@ const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({
 }[c]));
 
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
-
 const pad = (n) => String(n).padStart(2, '0');
+const normalize = (str) => String(str).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
 
 const fmtClock = (seconds) => {
     seconds = Math.max(0, Math.round(seconds));
@@ -140,8 +141,19 @@ const fmtMinutes = (seconds) => {
     return rest ? `${h}:${pad(rest)}` : `${h}`;
 };
 
-const dayKey = (date = new Date()) => {
-    const d = new Date(date);
+let cachedDayKey = '';
+let cachedDayStamp = 0;
+
+const dayKey = (date) => {
+    if (!date) {
+        const now = Date.now();
+        if (now - cachedDayStamp < 5000 && cachedDayKey) return cachedDayKey;
+        const d = new Date(now);
+        cachedDayKey = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+        cachedDayStamp = now;
+        return cachedDayKey;
+    }
+    const d = date instanceof Date ? date : new Date(date);
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 
@@ -152,14 +164,22 @@ const shiftDay = (offset) => {
     return d;
 };
 
+/* Intl.DateTimeFormat einmalig erzeugen statt bei jedem Render/Schleifendurchlauf */
+let FMT_LONG_DATE = null;
+let FMT_WEEKDAY = null;
+let FMT_CREATED = null;
+try {
+    FMT_LONG_DATE = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    FMT_WEEKDAY = new Intl.DateTimeFormat('de-DE', { weekday: 'short' });
+    FMT_CREATED = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
+} catch (err) { /* Fallback greift unten */ }
+
 const icon = (name, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use href="#${name}"/></svg>`;
 
-/* In der Track-Liste (bis zu 79 Zeilen) kosten <use>-Verweise beim Parsen
-   spürbar Zeit. Hier stehen deshalb direkte Pfade — dieselben Formen wie im
-   Sprite, nur ohne Indirektion. */
+/* Direkte Inline-SVGs für dichte Listen (spart <use>-Shadow-DOM-Overhead) */
 const ICONS = {
-    play: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>',
-    pause: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor"/></svg>',
+    play: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.4c0-.9 1-1.5 1.8-1l9 6.1c.8.5.8 1.6 0 2.1l-9 6.1c-.8.5-1.8-.1-1.8-1z" fill="currentColor"/></svg>',
+    pause: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.6" y="4.5" width="3.6" height="15" rx="1.5" fill="currentColor"/><rect x="13.8" y="4.5" width="3.6" height="15" rx="1.5" fill="currentColor"/></svg>',
     heart: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.4-7.5-9.4A4.1 4.1 0 0 1 12 7.8a4.1 4.1 0 0 1 7.5 2.8c0 5-7.5 9.4-7.5 9.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>',
     heartFill: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7.5-4.4-7.5-9.4A4.1 4.1 0 0 1 12 7.8a4.1 4.1 0 0 1 7.5 2.8c0 5-7.5 9.4-7.5 9.4z" fill="currentColor"/></svg>',
     more: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/></svg>'
@@ -178,9 +198,8 @@ const gradientArt = (label) => {
     return `<div class="grad-art" style="background:linear-gradient(150deg,hsl(${hue} 46% 34%),hsl(${(hue + 42) % 360} 38% 17%))">${esc(label.slice(0, 2).toUpperCase())}</div>`;
 };
 
-/* Aus dem vollformatigen Cover die kleine Variante ableiten
-   (assets/covers/x.jpg -> assets/covers/thumbs/x-96.jpg / x-200@2x.jpg).
-   96 px = Listen, 200 px = 2x-Variante für scharfe Displays. */
+const favoritesArt = () => `<div class="grad-art" style="background:linear-gradient(150deg,#4a2c16,#1b130d)">${ICONS.heartFill}</div>`;
+
 const THUMB_SIZES = { 96: '96', 200: '200@2x' };
 const thumbFor = (src, size = 96) => {
     const match = /^(.*\/)covers\/([^/]+)\.jpg$/.exec(src);
@@ -199,21 +218,34 @@ const artFor = (track) => {
 };
 
 /* --------------------------------------------------------------------------
-   3 · Daten
+   3 · Daten & vorberechnete Suchindizes
    -------------------------------------------------------------------------- */
 const TRACKS = TRACKS_RAW.map(([name, genre, bpm, src], index) => {
-    const track = { id: index + 1, name, genre, bpm, src };
+    const track = {
+        id: index + 1,
+        name,
+        genre,
+        bpm,
+        src,
+        cover: '',
+        searchNorm: normalize(`${name} ${genre} ${bpm || ''}`),
+        searchRaw: `${name} ${genre} ${bpm || ''}`.toLowerCase()
+    };
     track.cover = artFor(track);
     return track;
 });
 
 const TRACK_BY_ID = new Map(TRACKS.map((t) => [t.id, t]));
+const GENRES = [...new Set(TRACKS.map((t) => t.genre))].sort((a, b) => a.localeCompare(b, 'de'));
 
 const sortedByBpm = (list) => [...list].sort((a, b) => {
     const ba = a.bpm || 90;
     const bb = b.bpm || 90;
     return ba - bb || a.name.localeCompare(b.name, 'de');
 });
+
+const TRACKS_ALPHA = [...TRACKS].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+const TRACKS_BPM = sortedByBpm(TRACKS);
 
 const MIXES = [
     {
@@ -278,7 +310,7 @@ MIXES.forEach((mix) => {
 const MIX_BY_ID = new Map(MIXES.map((m) => [m.id, m]));
 
 /* --------------------------------------------------------------------------
-   4 · Persistenz
+   4 · Persistenz & Selbstheilung alter Daten
    -------------------------------------------------------------------------- */
 const LS = {
     playlists: 'bm.playlists.v1',
@@ -316,15 +348,29 @@ const settings = Object.assign({
 
 const saveSettings = () => write(LS.settings, settings);
 
-let liked = new Set(read(LS.likes, []));
+let liked = new Set(read(LS.likes, []).filter((id) => TRACK_BY_ID.has(id)));
 let durations = read(LS.durations, {});
 let recent = read(LS.recent, []).filter((id) => TRACK_BY_ID.has(id));
 
 const stats = Object.assign({ days: {}, sessions: 0, plays: {} }, read(LS.stats, {}));
 
-let playlists = read(LS.playlists, null);
+/* Korrupte Tageswerte aus dem früheren performance.now()-Timer-Bug bereinigen */
+if (stats.days && typeof stats.days === 'object') {
+    let fixed = false;
+    for (const [k, v] of Object.entries(stats.days)) {
+        const n = Number(v);
+        if (!isFinite(n) || n < 0) {
+            delete stats.days[k];
+            fixed = true;
+        } else if (n > 86400) {
+            stats.days[k] = (settings.preset || 25) * 60;
+            fixed = true;
+        }
+    }
+    if (fixed) write(LS.stats, stats);
+}
 
-/* Migration der alten App-Version */
+let playlists = read(LS.playlists, null);
 if (!Array.isArray(playlists)) {
     const legacy = read('musicAppPlaylists', []);
     playlists = [];
@@ -350,26 +396,61 @@ const savePlaylists = () => write(LS.playlists, playlists);
 const saveStats = () => write(LS.stats, stats);
 const saveRecent = () => write(LS.recent, recent);
 
+function resolveMix(id) {
+    if (id === 'favorites') {
+        const ids = [...liked].filter((tid) => TRACK_BY_ID.has(tid));
+        return {
+            id: 'favorites',
+            title: 'Deine Favoriten',
+            tagline: 'Mit Herz gespeichert',
+            cover: ids.length ? TRACK_BY_ID.get(ids[0]).cover : COVERS.deepWork,
+            icon: 'i-heart-fill',
+            desc: 'Alle Titel, die du als Favorit gespeichert hast — direkt abspielbar als persönlicher Fokus-Mix.',
+            tracks: ids
+        };
+    }
+    return MIX_BY_ID.get(id) || null;
+}
+
 /* --------------------------------------------------------------------------
-   5 · DOM-Referenzen
+   5 · DOM-Referenzen & View-Cache
    -------------------------------------------------------------------------- */
 const view = $('#view');
+const viewEls = {
+    home: $('#view-home'),
+    collections: $('#view-collections'),
+    library: $('#view-library'),
+    stats: $('#view-stats'),
+    detail: $('#view-detail')
+};
 const playerEl = $('#player');
 const focusModeEl = $('#focusMode');
 const miniEl = $('#mini');
 const audio = $('#audio');
 const toastRoot = $('#toastRoot');
 const modalRoot = $('#modalRoot');
+const navLinks = $$('[data-nav]');
+const playerToggleBtns = $$('[data-player="toggle"]');
+const playerLikeBtns = $$('#miniLike, #playerLike');
+
+const dirtyViews = new Set(['home', 'collections', 'library', 'stats', 'detail']);
+const scrollPositions = { home: 0, collections: 0, library: 0, stats: 0 };
+let currentRouteKey = '';
+let detailRenderedKey = '';
+
+function markDirty(...names) {
+    names.forEach((n) => dirtyViews.add(n));
+}
 
 /* --------------------------------------------------------------------------
-   6 · Playback-Engine
+   6 · Playback-Engine (0 ms Klick-Reaktion + intelligentes Preloading)
    -------------------------------------------------------------------------- */
 const playback = {
     queue: [],
     index: -1,
     context: null,
-    shuffle: settings.shuffle,
-    repeat: settings.repeat,
+    shuffle: !!settings.shuffle,
+    repeat: settings.repeat || 'off',
     history: [],
     errors: 0
 };
@@ -387,9 +468,45 @@ const saveNowPlaying = () => {
 };
 
 const registerPlay = (track) => {
-    stats.plays[track.id] = (stats.plays[track.id] || 0) + 1;
+    const count = (stats.plays[track.id] || 0) + 1;
+    stats.plays[track.id] = count;
     saveStats();
+    markDirty('stats');
+    $$(`[data-track-plays="${track.id}"]`).forEach((el) => {
+        el.textContent = `${count}×`;
+    });
+    if (route.name === 'stats') renderRoute(true, true);
 };
+
+/* Sekundäres Audio-Objekt wärmt Metadaten/Verbindung des Folgetitels vor,
+   erst nachdem der aktuelle Stream stabil läuft. */
+let preloadTimer = 0;
+let preloader = null;
+let preloadedSrc = '';
+
+function scheduleNextPreload() {
+    clearTimeout(preloadTimer);
+    if (!navigator.onLine || playback.queue.length < 2 || playback.shuffle) return;
+    const nextIdx = playback.index + 1 < playback.queue.length
+        ? playback.index + 1
+        : playback.repeat === 'all' ? 0 : -1;
+    if (nextIdx < 0) return;
+    const next = TRACK_BY_ID.get(playback.queue[nextIdx]);
+    if (!next || next.src === preloadedSrc) return;
+
+    preloadTimer = window.setTimeout(() => {
+        if (audio.paused || !navigator.onLine) return;
+        try {
+            if (!preloader) {
+                preloader = new Audio();
+                preloader.preload = 'metadata';
+                preloader.muted = true;
+            }
+            preloadedSrc = next.src;
+            preloader.src = next.src;
+        } catch (err) { /* optional */ }
+    }, 4500);
+}
 
 function playContext(ids, startIndex = 0, context = {}) {
     const valid = ids.filter((id) => TRACK_BY_ID.has(id));
@@ -402,39 +519,13 @@ function playContext(ids, startIndex = 0, context = {}) {
     playback.context = context;
     playback.history = [];
     playback.errors = 0;
-    loadCurrent(true, { immediate: true });
-    renderQueue();
+    loadCurrent(true);
 }
 
 function playQueueAt(index) {
     if (index < 0 || index >= playback.queue.length) return;
     playback.index = index;
-    loadCurrent(true, { immediate: true });
-}
-
-let fadeTimer = null;
-
-/* Weiches Ein-/Ausblenden: verhindert das Knacken beim Titelwechsel. */
-function fadeTo(target, ms, onDone) {
-    if (fadeTimer) clearInterval(fadeTimer);
-    const from = audio.volume;
-    const to = clamp(target, 0, 1);
-    if (Math.abs(from - to) < 0.01 || !isFinite(ms) || ms <= 0) {
-        audio.volume = to;
-        if (onDone) onDone();
-        return;
-    }
-    const steps = Math.max(1, Math.round(ms / 16));
-    let step = 0;
-    fadeTimer = setInterval(() => {
-        step++;
-        audio.volume = clamp(from + (to - from) * (step / steps), 0, 1);
-        if (step >= steps) {
-            clearInterval(fadeTimer);
-            fadeTimer = null;
-            if (onDone) onDone();
-        }
-    }, 16);
+    loadCurrent(true);
 }
 
 function updateTrackMeta(track) {
@@ -442,50 +533,35 @@ function updateTrackMeta(track) {
     registerPlay(track);
     syncPlayer();
     renderQueueIfVisible();
-    if (document.title.indexOf(track.name) !== 0) document.title = `${track.name} · Brain Music`;
+    syncDocumentTitle();
     updateMediaSession(track);
 }
 
-/* Platzhalter-Klang läuft sofort hörbar, während der erste Track ankommt. */
-function playWithPlaceholder(soft) {
-    startPlaceholder();
-    audio.volume = soft ? 0 : settings.volume;
-    const pending = audio.play();
-    if (pending && pending.catch) {
-        pending.catch((err) => {
-            /* Unterbrechung durch einen neuen Titel ist kein echter Fehler. */
-            if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
-            stopPlaceholder();
-            toast('Wiedergabe blockiert — bitte erneut tippen.');
-            syncPlayer();
-        });
-    }
-}
-
-function loadCurrent(autoplay, { soft = false, immediate = false } = {}) {
+function loadCurrent(autoplay) {
     const track = currentTrack();
     if (!track) return;
 
-    const swap = () => {
-        audio.src = track.src;
-        audio.load();
-        updateTrackMeta(track);
-        if (autoplay) playWithPlaceholder(soft && !immediate);
-    };
+    clearTimeout(preloadTimer);
+    if (autoplay) setBuffering(true);
 
-    if (immediate) {
-        /* Sobald etwas hörbar ist, wird das Knacken des Quellenwechsels ausgeblendet.
-           Direkt nach einem Klick darf kein Warten entstehen. */
-        if (!audio.paused) fadeTo(0, 120, swap);
-        else swap();
-        return;
+    audio.src = track.src;
+    audio.volume = settings.volume;
+
+    if (autoplay) {
+        const pending = audio.play();
+        if (pending && pending.catch) {
+            pending.catch((err) => {
+                if (err && err.name === 'AbortError') return;
+                setBuffering(false);
+                if (err && err.name === 'NotAllowedError') {
+                    toast('Wiedergabe vom Browser pausiert — bitte erneut tippen.');
+                }
+                syncPlayer();
+            });
+        }
     }
 
-    if (soft && !audio.paused) {
-        fadeTo(0, 180, swap);
-    } else {
-        swap();
-    }
+    updateTrackMeta(track);
 }
 
 function togglePlay() {
@@ -494,23 +570,31 @@ function togglePlay() {
         playContext(mix.tracks, 0, { id: mix.id, label: mix.title, cover: mix.cover, type: 'mix' });
         return;
     }
+    if (!audio.src) {
+        loadCurrent(true);
+        return;
+    }
     if (audio.paused) {
-        const pending = audio.play();
-        if (audio.readyState < 3) startPlaceholder();
-        pending.catch(() => {
-            stopPlaceholder();
-            toast('Wiedergabe blockiert.');
+        if (audio.readyState < 3) setBuffering(true);
+        audio.play().catch((err) => {
+            setBuffering(false);
+            if (!err || err.name !== 'AbortError') toast('Wiedergabe blockiert.');
+            syncPlayer();
         });
     } else {
-        stopPlaceholder();
+        setBuffering(false);
         audio.pause();
     }
 }
 
 function nextTrack(auto = false) {
+    if (!playback.queue.length) return;
     if (playback.shuffle) {
         if (playback.queue.length <= 1) {
-            if (auto) audio.currentTime = 0, audio.play().catch(() => {});
+            if (auto) {
+                audio.currentTime = 0;
+                audio.play().catch(() => {});
+            }
             return;
         }
         let candidate = playback.index;
@@ -533,12 +617,15 @@ function nextTrack(auto = false) {
     }
     audio.pause();
     audio.currentTime = 0;
+    setBuffering(false);
     if (auto) syncPlayer();
 }
 
 function prevTrack() {
+    if (!currentTrack()) return;
     if (audio.currentTime > 3 || !playback.history.length) {
         audio.currentTime = 0;
+        updateSeekUI();
         return;
     }
     const last = playback.history.pop();
@@ -548,7 +635,7 @@ function prevTrack() {
 function seekTo(ratio) {
     if (!audio.duration || !isFinite(audio.duration) || audio.duration <= 0) return;
     audio.currentTime = clamp(ratio, 0, 0.999) * audio.duration;
-    if (audio.readyState < 3 && !audio.paused) startPlaceholder();
+    if (audio.readyState < 3 && !audio.paused) setBuffering(true);
     updateSeekUI();
 }
 
@@ -556,49 +643,58 @@ function setVolume(value) {
     const v = clamp(Number(value), 0, 1);
     settings.volume = v;
     audio.volume = v;
+    if (audio.muted && v > 0) audio.muted = false;
     saveSettings();
     updateVolumeUI();
-    if (audio.muted && v > 0) audio.muted = false;
-    if (placeholder.playing && placeholder.gain && ambient.ctx) {
-        const level = Math.max(0.05, v * 0.085);
-        placeholder.gain.gain.setTargetAtTime(level, ambient.ctx.currentTime, 0.1);
-    }
 }
 
 function toggleLike(id) {
     const track = TRACK_BY_ID.get(id) || currentTrack();
     if (!track) return;
-    if (liked.has(track.id)) {
-        liked.delete(track.id);
-    } else {
-        liked.add(track.id);
-    }
+    const isNowLiked = !liked.has(track.id);
+    if (isNowLiked) liked.add(track.id);
+    else liked.delete(track.id);
+
     write(LS.likes, [...liked]);
-    syncLikeButtons();
-    if (route.name === 'home') {
-        /* Favoriten-Zeile beim nächsten Aufruf neu zusammensetzen, ohne Scroll-Verlust */
+    syncLikeButtons(track.id);
+
+    markDirty('collections');
+    if (route.name !== 'home') markDirty('home');
+
+    /* Favoriten-Chip in der Bibliothek live aktualisieren */
+    const favChip = $(`[data-genre="${FAV_CHIP}"]`);
+    if (favChip) {
+        favChip.innerHTML = `${ICONS.heartFill} Favoriten${liked.size ? ` (${liked.size})` : ''}`;
+    }
+    if (libraryState.genre === FAV_CHIP && !dirtyViews.has('library')) {
+        renderLibraryList();
+    }
+    if (route.name === 'collections') {
+        renderRoute(true, true);
+    } else if (route.name === 'detail' && route.param && route.param[0] === 'mix' && route.param[1] === 'favorites') {
+        renderRoute(true, true);
     }
 }
 
-function syncLikeButtons() {
+function syncLikeButtons(onlyTrackId) {
     const t = currentTrack();
-    $$('#miniLike, #playerLike').forEach((btn) => {
-        const on = t && liked.has(t.id);
-        btn.classList.toggle('is-liked', !!on);
+    playerLikeBtns.forEach((btn) => {
+        const on = !!(t && liked.has(t.id));
+        btn.classList.toggle('is-liked', on);
         const use = btn.querySelector('use');
         if (use) use.setAttribute('href', on ? '#i-heart-fill' : '#i-heart');
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
-    $$('[data-like-track]').forEach((btn) => {
+
+    const selector = onlyTrackId ? `[data-like-track="${onlyTrackId}"]` : '[data-like-track]';
+    $$(selector).forEach((btn) => {
         const id = Number(btn.dataset.likeTrack);
-        if (liked.has(id)) {
-            btn.classList.add('is-liked');
-            const use = btn.querySelector('use');
-            if (use) use.setAttribute('href', '#i-heart-fill');
-        } else {
-            btn.classList.remove('is-liked');
-            const use = btn.querySelector('use');
-            if (use) use.setAttribute('href', '#i-heart');
+        const on = liked.has(id);
+        const wasOn = btn.classList.contains('is-liked');
+        btn.classList.toggle('is-liked', on);
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (wasOn !== on || !onlyTrackId) {
+            btn.innerHTML = heartIcon(on);
         }
     });
 }
@@ -607,24 +703,23 @@ function setBuffering(on) {
     document.body.classList.toggle('is-buffering', !!on);
 }
 
-/* Zustand der Track-Zeilen angleichen. Wird bei jedem Reiterwechsel
-   aufgerufen, deshalb bewusst schlank. */
-let lastRowSignature = '';
+/* Gezieltes O(1)-DOM-Update: berührt nur die alte und die neue aktive Zeile */
 function syncCurrentRows(t, playing) {
-    const rows = document.querySelectorAll('[data-track-row]');
-    if (!rows.length) return;
-    /* Überspringen, wenn weder Titel noch Zustand noch Liste sich geändert
-       haben — der häufigste Fall beim reinen Reiterwechsel. Die DOM-Referenz
-       wird mitgeprüft, weil ein Neuaufbau der Liste eine neue Node erzeugt. */
-    const first = rows[0];
-    const signature = `${t ? t.id : 0}:${playing ? 1 : 0}:${rows.length}:${first.dataset.trackRow}`;
-    if (signature === lastRowSignature && first.dataset.synced === '1') return;
-    lastRowSignature = signature;
-    first.dataset.synced = '1';
-    rows.forEach((row) => {
-        const isCurrent = !!t && Number(row.dataset.trackRow) === t.id;
-        row.classList.toggle('is-current', isCurrent);
-        const mode = isCurrent && playing ? 'pause' : 'play';
+    const activeId = t ? String(t.id) : '';
+    $$('.track-row.is-current').forEach((row) => {
+        if (row.dataset.trackRow !== activeId) {
+            row.classList.remove('is-current');
+            const slot = row.querySelector('.track-play');
+            if (slot && slot.dataset.mode !== 'play') {
+                slot.dataset.mode = 'play';
+                slot.innerHTML = ICONS.play;
+            }
+        }
+    });
+    if (!activeId) return;
+    $$(`[data-track-row="${activeId}"]`).forEach((row) => {
+        row.classList.add('is-current');
+        const mode = playing ? 'pause' : 'play';
         const slot = row.querySelector('.track-play');
         if (slot && slot.dataset.mode !== mode) {
             slot.dataset.mode = mode;
@@ -633,61 +728,102 @@ function syncCurrentRows(t, playing) {
     });
 }
 
+/* Hält Play/Pause-Zustand auf Mood-Cards, Collection-Cards und Detail-Hero synchron */
+function syncContextCards(playing) {
+    const ctx = playback.context;
+    const activeMix = ctx && ctx.type === 'mix' ? String(ctx.id) : '';
+    const activePl = ctx && ctx.type === 'playlist' ? String(ctx.id) : '';
+
+    $$('[data-mix-card]').forEach((card) => {
+        const match = card.dataset.mixCard === activeMix;
+        const activePlay = match && playing;
+        card.classList.toggle('is-playing-ctx', match);
+        const btn = card.querySelector('[data-action="play-mix"]');
+        if (btn) {
+            const use = btn.querySelector('use');
+            if (use) use.setAttribute('href', activePlay ? '#i-pause' : '#i-play');
+            btn.setAttribute('aria-label', `${card.dataset.mixTitle || 'Sammlung'} ${activePlay ? 'pausieren' : 'abspielen'}`);
+        }
+    });
+
+    $$('[data-playlist-card]').forEach((card) => {
+        const match = card.dataset.playlistCard === activePl;
+        const activePlay = match && playing;
+        card.classList.toggle('is-playing-ctx', match);
+        const btn = card.querySelector('[data-action="play-playlist"]');
+        if (btn) {
+            const use = btn.querySelector('use');
+            if (use) use.setAttribute('href', activePlay ? '#i-pause' : '#i-play');
+        }
+    });
+
+    const detailPlay = $('[data-detail-play]');
+    if (detailPlay) {
+        const dType = detailPlay.dataset.detailType;
+        const dId = detailPlay.dataset.detailId;
+        const isCurrentCtx = (dType === 'mix' && dId === activeMix) || (dType === 'playlist' && dId === activePl);
+        const activePlay = isCurrentCtx && playing;
+        const use = detailPlay.querySelector('use');
+        const span = detailPlay.querySelector('span');
+        if (use) use.setAttribute('href', activePlay ? '#i-pause' : '#i-play');
+        if (span) span.textContent = activePlay ? 'Pausieren' : isCurrentCtx ? 'Weiter' : 'Abspielen';
+    }
+}
+
 function syncPlayer() {
     const t = currentTrack();
-    const playing = t && !audio.paused;
-    document.body.classList.toggle('is-playing', !!playing);
-    playerEl.classList.toggle('playing', !!playing);
+    const playing = !!(t && !audio.paused);
+    document.body.classList.toggle('is-playing', playing);
+    playerEl.classList.toggle('playing', playing);
 
-    $$('[data-player="toggle"]').forEach((btn) => {
+    playerToggleBtns.forEach((btn) => {
         const use = btn.querySelector('use');
         if (use) use.setAttribute('href', playing ? '#i-pause' : '#i-play');
         btn.setAttribute('aria-label', playing ? 'Pause' : 'Wiedergabe');
     });
-    const focusIcon = $('#focusPlayIcon use');
-    if (focusIcon) focusIcon.setAttribute('href', playing ? '#i-pause' : '#i-play');
 
     miniEl.hidden = !t;
     if (t) {
-        const changedTrack = $('#playerArt').dataset.track !== String(t.id);
+        const trackKey = String(t.id);
         $('#miniTitle').textContent = t.name;
         $('#miniSub').textContent = `${t.genre}${t.bpm ? ` · ${t.bpm} BPM` : ''}`;
-        if ($('#miniArt').dataset.track !== String(t.id)) {
-            setArt($('#miniArt'), t.cover, { thumb: true });
-            $('#miniArt').dataset.track = String(t.id);
+        const miniArt = $('#miniArt');
+        if (miniArt && miniArt.dataset.track !== trackKey) {
+            setArt(miniArt, t.cover, { thumb: true });
+            miniArt.dataset.track = trackKey;
         }
         $('#playerTitle').textContent = t.name;
         $('#playerArtist').textContent = `${t.genre}${t.bpm ? ` · ${t.bpm} BPM` : ''} · Brain Music`;
-        if (changedTrack) {
-            setArt($('#playerArt'), t.cover);
-            $('#playerArt').dataset.track = String(t.id);
-            $('#playerBg').style.backgroundImage = `url("${t.cover}")`;
+        const playerArt = $('#playerArt');
+        if (playerArt && playerArt.dataset.track !== trackKey) {
+            setArt(playerArt, t.cover);
+            playerArt.dataset.track = trackKey;
+            $('#playerBg').style.backgroundImage = `url("${thumbFor(t.cover, 200)}")`;
         }
-        const ctxLabel = playback.context ? playback.context.label : 'Brain Music';
-        $('#playerContext').textContent = ctxLabel;
+        $('#playerContext').textContent = playback.context ? playback.context.label : 'Brain Music';
+
         const nowArt = $('#focusArt');
-        if (nowArt && nowArt.dataset.track !== String(t.id)) {
+        if (nowArt && nowArt.dataset.track !== trackKey) {
             setArt(nowArt, t.cover, { thumb: true });
-            nowArt.dataset.track = String(t.id);
+            nowArt.dataset.track = trackKey;
         }
         const nowTitle = $('#focusNowTitle');
         if (nowTitle) nowTitle.textContent = t.name;
         const nowWrap = $('#focusNow');
         if (nowWrap) nowWrap.hidden = false;
-        updateMediaSession(t);
+
+        syncLikeButtons(t.id);
     }
 
-    /* Nur die eine Zeile anfassen, in der sich etwas geändert hat — nicht
-       bei jedem Reiterwechsel alle 79 Zeilen. */
     syncCurrentRows(t, playing);
-
-    const nowLabel = $('[data-now-label]');
-    if (nowLabel) nowLabel.textContent = playing ? 'Jetzt läuft' : 'Pausiert';
-    const nowEq = $('[data-now-eq]');
-    if (nowEq) nowEq.classList.toggle('paused', !playing);
+    syncContextCards(playing);
 
     const shuffleBtn = $('#playerShuffle');
-    if (shuffleBtn) shuffleBtn.classList.toggle('active', playback.shuffle);
+    if (shuffleBtn) {
+        shuffleBtn.classList.toggle('active', playback.shuffle);
+        shuffleBtn.title = playback.shuffle ? 'Zufällige Reihenfolge an' : 'Zufällige Reihenfolge aus';
+        shuffleBtn.setAttribute('aria-label', shuffleBtn.title);
+    }
     const repeatBtn = $('#playerRepeat');
     if (repeatBtn) {
         repeatBtn.classList.toggle('active', playback.repeat !== 'off');
@@ -700,11 +836,6 @@ function syncPlayer() {
         repeatBtn.setAttribute('aria-label', labels[playback.repeat] || 'Wiederholen');
         repeatBtn.title = labels[playback.repeat] || '';
     }
-    const shuffleBtnState = $('#playerShuffle');
-    if (shuffleBtnState) {
-        shuffleBtnState.title = playback.shuffle ? 'Zufällige Reihenfolge an' : 'Zufällige Reihenfolge aus';
-        shuffleBtnState.setAttribute('aria-label', shuffleBtnState.title);
-    }
     updateConnection();
 }
 
@@ -715,32 +846,30 @@ function setArt(el, src, { thumb = false } = {}) {
         return;
     }
     const two = thumbFor(src, 200);
-    el.innerHTML = `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" decoding="async" onerror="this.onerror=null;this.src='${esc(src)}'">`;
+    el.innerHTML = `<img src="${esc(src)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" decoding="async">`;
 }
-
-const setArtBg = (el, src) => {
-    if (!el) return;
-    el.style.backgroundImage = `url("${src}")`;
-    el.style.backgroundSize = 'cover';
-    el.style.backgroundPosition = 'center';
-};
 
 function updateSeekUI() {
     const dur = audio.duration;
-    const ratio = dur && isFinite(dur) ? audio.currentTime / dur : 0;
+    const validDur = !!(dur && isFinite(dur) && dur > 0);
+    const ratio = validDur ? clamp(audio.currentTime / dur, 0, 1) : 0;
     const pct = `${(ratio * 100).toFixed(2)}%`;
-    const fill = $('#playerSeekFill');
-    const thumb = $('#playerSeekThumb');
+
     const miniFill = $('#miniSeekFill');
-    if (fill) fill.style.width = pct;
-    if (thumb) thumb.style.left = pct;
     if (miniFill) miniFill.style.width = pct;
-    const now = $('#playerTimeNow');
-    const total = $('#playerTimeTotal');
-    if (now) now.textContent = fmtClock(audio.currentTime || 0);
-    if (total) total.textContent = dur && isFinite(dur) ? fmtClock(dur) : '0:00';
-    const seek = $('#playerSeek');
-    if (seek) seek.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+
+    if (playerEl.classList.contains('open')) {
+        const fill = $('#playerSeekFill');
+        const thumb = $('#playerSeekThumb');
+        if (fill) fill.style.width = pct;
+        if (thumb) thumb.style.left = pct;
+        const now = $('#playerTimeNow');
+        const total = $('#playerTimeTotal');
+        if (now) now.textContent = fmtClock(audio.currentTime || 0);
+        if (total) total.textContent = validDur ? fmtClock(dur) : '0:00';
+        const seek = $('#playerSeek');
+        if (seek) seek.setAttribute('aria-valuenow', String(Math.round(ratio * 100)));
+    }
 }
 
 function updateVolumeUI() {
@@ -760,17 +889,19 @@ function updateConnection() {
     const label = $('#connectionLabel');
     if (!dot || !label) return;
     const t = currentTrack();
-    const playing = t && !audio.paused;
-    dot.classList.toggle('playing', !!playing);
+    const playing = !!(t && !audio.paused);
+    dot.classList.toggle('playing', playing);
     if (!navigator.onLine) {
         label.textContent = 'Offline · Timer lokal';
         return;
     }
     if (!t) label.textContent = 'Bereit für Deep Work';
+    else if (document.body.classList.contains('is-buffering')) label.textContent = 'Verbinde Stream …';
     else if (playing) label.textContent = timer.state === 'running' ? 'Fokus läuft · Musik aktiv' : 'Musik läuft';
     else label.textContent = 'Pausiert';
 }
 
+let mediaHandlersBound = false;
 function updateMediaSession(track) {
     if (!('mediaSession' in navigator) || !track) return;
     try {
@@ -780,19 +911,23 @@ function updateMediaSession(track) {
             album: playback.context ? playback.context.label : 'Focus Studio',
             artwork: [{ src: new URL(track.cover, location.href).href, sizes: '900x900', type: 'image/jpeg' }]
         });
-        navigator.mediaSession.setActionHandler('play', () => audio.play());
-        navigator.mediaSession.setActionHandler('pause', () => audio.pause());
-        navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack());
-        navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
+        if (!mediaHandlersBound) {
+            mediaHandlersBound = true;
+            navigator.mediaSession.setActionHandler('play', () => audio.play().catch(() => {}));
+            navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+            navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack());
+            navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
+        }
     } catch (err) { /* nicht unterstützt */ }
 }
 
 /* --------------------------------------------------------------------------
-   7 · Ambient-Engine (Web Audio, synthetisiert)
+   7 · Ambient-Engine (Web Audio, lazy initialisiert)
    -------------------------------------------------------------------------- */
 const ambient = {
     ctx: null,
     nodes: {},
+    buffers: {},
     levels: Object.assign({}, settings.ambients)
 };
 
@@ -806,32 +941,26 @@ function ambientContext() {
     return ambient.ctx;
 }
 
-function noiseBuffer(ctx, kind) {
-    const seconds = 3;
-    const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < data.length; i++) {
-        const white = Math.random() * 2 - 1;
-        if (kind === 'brown') {
-            last = (last + 0.02 * white) / 1.02;
-            data[i] = last * 3.2;
-        } else {
-            data[i] = white;
-        }
-    }
-    return buffer;
-}
-
-/* Rausch-Buffer einmalig erzeugen und wiederverwenden (viel schneller als pro Kachel neu). */
 function getNoiseBuffer(ctx, kind) {
-    ambient.buffers = ambient.buffers || {};
-    if (!ambient.buffers[kind]) ambient.buffers[kind] = noiseBuffer(ctx, kind);
+    if (!ambient.buffers[kind]) {
+        const seconds = 2;
+        const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        let last = 0;
+        for (let i = 0; i < data.length; i++) {
+            const white = Math.random() * 2 - 1;
+            if (kind === 'brown') {
+                last = (last + 0.02 * white) / 1.02;
+                data[i] = last * 3.2;
+            } else {
+                data[i] = white;
+            }
+        }
+        ambient.buffers[kind] = buffer;
+    }
     return ambient.buffers[kind];
 }
 
-/* Modulations-LFOs laufen nur, wenn der Klang hörbar ist.
-   Dauerhaft laufende Oszillatoren kosten auf dem iPhone spürbar Akku. */
 function startModulation(entry, ctx) {
     if (entry.lfos && entry.lfos.length) return;
     const { id, shaper, filter } = entry;
@@ -859,7 +988,7 @@ function startModulation(entry, ctx) {
 function stopModulation(entry) {
     if (!entry.lfos) return;
     entry.lfos.forEach((lfo) => {
-        try { lfo.stop(); } catch (err) { /* bereits gestoppt */ }
+        try { lfo.stop(); } catch (err) { /* noop */ }
         try { lfo.disconnect(); } catch (err) { /* noop */ }
     });
     entry.lfos = [];
@@ -916,90 +1045,83 @@ function ambientLevel(id) {
     return ambient.levels[id] || 0;
 }
 
-/* Platzhalter-Klang, bis der erste Track gepuffert ist.
-   Startet im selben Klick-Handler wie audio.play(), also ohne Sperre. */
-const placeholder = { gain: null, playing: false };
-
-function startPlaceholder() {
-    if (placeholder.playing) return;
-    const ctx = ambientContext();
-    if (!ctx) return;
-    try {
-        if (!placeholder.gain) {
-            const src = ctx.createBufferSource();
-            src.buffer = getNoiseBuffer(ctx, 'brown');
-            src.loop = true;
-            const filter = ctx.createBiquadFilter();
-            filter.type = 'lowpass';
-            filter.frequency.value = 420;
-            const gain = ctx.createGain();
-            gain.gain.value = 0;
-            src.connect(filter).connect(gain).connect(ctx.destination);
-            src.start();
-            placeholder.gain = gain;
-            placeholder.src = src;
-        }
-        placeholder.playing = true;
-        const level = Math.max(0.05, settings.volume * 0.085);
-        placeholder.gain.gain.cancelScheduledValues(ctx.currentTime);
-        placeholder.gain.gain.setTargetAtTime(level, ctx.currentTime, 0.12);
-    } catch (err) { /* optional */ }
-}
-
-function stopPlaceholder() {
-    if (!placeholder.playing || !placeholder.gain) return;
-    placeholder.playing = false;
-    const ctx = ambient.ctx;
-    if (!ctx) return;
-    placeholder.gain.gain.cancelScheduledValues(ctx.currentTime);
-    placeholder.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.18);
-}
-
 function setAmbient(id, level) {
     const v = clamp(Number(level), 0, 1);
     ambient.levels[id] = v;
     settings.ambients = ambient.levels;
     saveSettings();
 
-    if (v > 0) {
+    if (v > 0.001) {
         const entry = ambient.nodes[id] || buildAmbient(id);
         if (entry) {
             const ctx = ambient.ctx;
             startModulation(entry, ctx);
             const target = Math.pow(v, 1.6) * 0.5;
             entry.master.gain.cancelScheduledValues(ctx.currentTime);
-            entry.master.gain.setTargetAtTime(target, ctx.currentTime, 0.25);
+            entry.master.gain.setTargetAtTime(target, ctx.currentTime, 0.18);
         }
     } else if (ambient.nodes[id] && ambient.ctx) {
         const entry = ambient.nodes[id];
         const ctx = ambient.ctx;
-        entry.master.gain.setTargetAtTime(0, ctx.currentTime, 0.2);
+        entry.master.gain.cancelScheduledValues(ctx.currentTime);
+        entry.master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
         stopModulation(entry);
     }
     syncAmbientUI();
 }
 
+function resetAllAmbients() {
+    AMBIENTS.forEach((a) => {
+        ambient.levels[a.id] = 0;
+        if (ambient.nodes[a.id] && ambient.ctx) {
+            const entry = ambient.nodes[a.id];
+            entry.master.gain.cancelScheduledValues(ambient.ctx.currentTime);
+            entry.master.gain.setTargetAtTime(0, ambient.ctx.currentTime, 0.15);
+            stopModulation(entry);
+        }
+    });
+    settings.ambients = ambient.levels;
+    saveSettings();
+    syncAmbientUI();
+}
+
 function syncAmbientUI() {
+    let activeCount = 0;
     AMBIENTS.forEach((a) => {
         const level = ambientLevel(a.id);
         const active = level > 0.001;
+        if (active) activeCount++;
+        const pct = Math.round(level * 100);
+
         const tile = $(`[data-ambient-tile="${a.id}"]`);
         if (tile) {
             tile.classList.toggle('is-active', active);
             const slider = tile.querySelector('input[type="range"]');
-            if (slider && document.activeElement !== slider) slider.value = String(Math.round(level * 100));
-            if (slider) slider.style.setProperty('--fill', `${Math.round(level * 100)}%`);
+            if (slider && document.activeElement !== slider) slider.value = String(pct);
+            if (slider) slider.style.setProperty('--fill', `${pct}%`);
             const label = tile.querySelector('[data-ambient-value]');
-            if (label) label.textContent = active ? `${Math.round(level * 100)} %` : a.desc;
-            const toggle = tile.querySelector('[data-ambient-toggle]');
-            if (toggle) toggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+            if (label) label.textContent = active ? `${pct} %` : a.desc;
+            const toggle = tile.querySelector('[data-ambient-tile-toggle]');
+            if (toggle) {
+                toggle.setAttribute('aria-pressed', active ? 'true' : 'false');
+                const use = toggle.querySelector('use');
+                if (use) use.setAttribute('href', active ? '#i-minus' : '#i-plus');
+            }
         }
         const chip = $(`[data-ambient-chip="${a.id}"]`);
-        if (chip) chip.classList.toggle('on', active);
+        if (chip) {
+            chip.classList.toggle('on', active);
+            chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+        }
     });
-    const activeCount = AMBIENTS.filter((a) => ambientLevel(a.id) > 0.001).length;
+
     const badge = $('#ambientCount');
-    if (badge) badge.textContent = activeCount ? `${activeCount} aktiv` : 'Klangraum';
+    if (badge) {
+        badge.textContent = activeCount ? `${activeCount} aktiv` : 'Klangraum';
+        badge.classList.toggle('chip-accent', activeCount > 0);
+    }
+    const resetBtn = $('#ambientReset');
+    if (resetBtn) resetBtn.hidden = activeCount === 0;
 }
 
 function toggleAmbient(id, force) {
@@ -1008,22 +1130,35 @@ function toggleAmbient(id, force) {
     setAmbient(id, next);
 }
 
+function ensureAmbientNodes() {
+    AMBIENTS.forEach((a) => {
+        const level = ambientLevel(a.id);
+        if (level > 0.001 && !ambient.nodes[a.id]) {
+            setAmbient(a.id, level);
+        }
+    });
+}
+
 /* --------------------------------------------------------------------------
-   8 · Fokus-Timer
+   8 · Fokus-Timer (korrekte Wanduhr-Zeit & ressourcenschonender 250-ms-Takt)
    -------------------------------------------------------------------------- */
 const timer = {
     duration: settings.preset * 60,
     remaining: settings.preset * 60,
     state: 'idle',
-    /* Wanduhr-Zeit (ms seit Epoche), damit eine Session auch einen Reload,
-       einen App-Neustart oder das Wegwischen der PWA übersteht. */
     endsAt: 0,
     lastSaved: 0,
-    raf: null
+    interval: null
 };
 
-/* Session-Zustand sichern — bewusst klein und häufig geschrieben. */
+const RING_C = 2 * Math.PI * 146;
+const GOAL_C = 2 * Math.PI * 74;
+
 function saveTimer() {
+    if (timer.state === 'idle') {
+        write(LS.timer, null);
+        return;
+    }
     write(LS.timer, {
         state: timer.state,
         duration: timer.duration,
@@ -1032,16 +1167,19 @@ function saveTimer() {
     });
 }
 
-/* Beim Start wiederherstellen. Lief die Session, während die App zu war,
-   wird die verstrichene Zeit angerechnet statt sie zu verschenken. */
 function restoreTimer() {
     const saved = read(LS.timer, null);
     if (!saved || !saved.state) return false;
-    const duration = Number(saved.duration) || timer.duration;
+    const duration = clamp(Number(saved.duration) || timer.duration, 60, 14400);
     if (saved.state === 'running') {
-        const remaining = Math.max(0, (Number(saved.endsAt) || 0) - Date.now()) / 1000;
+        const endsAt = Number(saved.endsAt) || 0;
+        const remaining = (endsAt - Date.now()) / 1000;
         if (remaining <= 0) {
-            /* Während der Abwesenheit abgelaufen: Session galt als abgeschlossen. */
+            /* Session während Abwesenheit regulär beendet -> gutschreiben */
+            const prevRemaining = clamp(Number(saved.remaining) || 0, 0, duration);
+            if (prevRemaining > 0) recordFocus(prevRemaining, true);
+            stats.sessions = (stats.sessions || 0) + 1;
+            saveStats();
             timer.state = 'idle';
             timer.duration = duration;
             timer.remaining = duration;
@@ -1049,14 +1187,14 @@ function restoreTimer() {
             return false;
         }
         timer.duration = duration;
-        timer.remaining = remaining;
+        timer.remaining = Math.min(duration, remaining);
         timer.state = 'running';
-        timer.endsAt = Number(saved.endsAt);
+        timer.endsAt = endsAt;
         return true;
     }
     if (saved.state === 'paused') {
         timer.duration = duration;
-        timer.remaining = Math.min(duration, Math.max(0, Number(saved.remaining) || 0));
+        timer.remaining = clamp(Number(saved.remaining) || 0, 0, duration);
         timer.state = 'paused';
         return true;
     }
@@ -1069,26 +1207,23 @@ function restoreTimer() {
     return false;
 }
 
-const RING_C = 2 * Math.PI * 146;
-const GOAL_C = 2 * Math.PI * 74;
-
 function setPreset(minutes) {
     settings.preset = minutes;
     saveSettings();
+    stopTimerLoop();
     timer.duration = minutes * 60;
     timer.remaining = minutes * 60;
     timer.state = 'idle';
-    stopTimerLoop();
+    timer.endsAt = 0;
+    write(LS.timer, null);
     renderTimer();
 }
 
 function timerToggle() {
-    if (timer.state === 'running') {
-        pauseTimer();
-    } else if (timer.state === 'paused') {
-        resumeTimer();
-    } else if (timer.state === 'done') {
-        resetTimer(true);
+    if (timer.state === 'running') pauseTimer();
+    else if (timer.state === 'paused') resumeTimer();
+    else if (timer.state === 'done') {
+        resetTimer();
         startTimer();
     } else {
         startTimer();
@@ -1099,77 +1234,91 @@ function startTimer() {
     if (!currentTrack()) {
         const mix = MIX_BY_ID.get('deep-work');
         playContext(mix.tracks, 0, { id: mix.id, label: mix.title, cover: mix.cover, type: 'mix' });
+    } else if (audio.paused) {
+        togglePlay();
     }
-    if (audio.paused) audio.play().catch(() => {});
+    ensureAmbientNodes();
     timer.state = 'running';
     timer.endsAt = Date.now() + timer.remaining * 1000;
     saveTimer();
     startTimerLoop();
     renderTimer();
-    if (!focusModeEl.classList.contains('open')) {
-        // keep the user on the page they are
-    }
+    updateConnection();
 }
 
 function pauseTimer() {
+    if (timer.state === 'running') {
+        timer.remaining = Math.max(0, (timer.endsAt - Date.now()) / 1000);
+    }
     timer.state = 'paused';
     stopTimerLoop();
     saveTimer();
+    saveStats();
     renderTimer();
+    updateStatsSurfaces();
 }
 
 function resumeTimer() {
+    ensureAmbientNodes();
     timer.state = 'running';
-    timer.endsAt = performance.now() + timer.remaining * 1000;
+    timer.endsAt = Date.now() + timer.remaining * 1000;
+    saveTimer();
     startTimerLoop();
     renderTimer();
+    updateConnection();
 }
 
 function resetTimer() {
+    stopTimerLoop();
     timer.state = 'idle';
     timer.remaining = timer.duration;
-    stopTimerLoop();
+    timer.endsAt = 0;
     write(LS.timer, null);
     renderTimer();
+    updateStatsSurfaces();
 }
 
 function startTimerLoop() {
     stopTimerLoop();
-    timer.lastSaved = 0;
-    let lastRender = 0;
-    let lastStats = 0;
-    let previous = timer.remaining;
-    const step = () => {
+    let previous = Math.max(0, (timer.endsAt - Date.now()) / 1000);
+    let lastWholeSecond = -1;
+    let lastStatsAt = Date.now();
+
+    const tick = () => {
         if (timer.state !== 'running') return;
-        const remaining = (timer.endsAt - Date.now()) / 1000;
-        const delta = Math.max(0, previous - remaining);
+        const now = Date.now();
+        const remaining = (timer.endsAt - now) / 1000;
+        const delta = clamp(previous - remaining, 0, 3600);
         previous = remaining;
         timer.remaining = Math.max(0, remaining);
+
         if (delta > 0) recordFocus(delta);
+
         if (timer.remaining <= 0) {
             timer.remaining = 0;
             completeSession();
             return;
         }
-        const now = performance.now();
-        if (now - lastRender > 200) {
+
+        const whole = Math.ceil(timer.remaining);
+        if (whole !== lastWholeSecond) {
+            lastWholeSecond = whole;
             renderTimer();
-            lastRender = now;
-        }
-        if (now - lastStats > 1000) {
-            updateStatsSurfaces();
-            lastStats = now;
-            /* Grober Takt reicht: 1× pro Sekunde für einen Neustart sichern. */
             saveTimer();
         }
-        timer.raf = requestAnimationFrame(step);
+        if (now - lastStatsAt >= 10000) {
+            lastStatsAt = now;
+            updateStatsSurfaces();
+        }
     };
-    timer.raf = requestAnimationFrame(step);
+
+    tick();
+    timer.interval = window.setInterval(tick, 250);
 }
 
 function stopTimerLoop() {
-    if (timer.raf) cancelAnimationFrame(timer.raf);
-    timer.raf = null;
+    if (timer.interval) clearInterval(timer.interval);
+    timer.interval = null;
 }
 
 function completeSession() {
@@ -1178,20 +1327,23 @@ function completeSession() {
     saveTimer();
     stats.sessions = (stats.sessions || 0) + 1;
     saveStats();
+    markDirty('stats');
     renderTimer();
     chime();
     toast('Session abgeschlossen — stark! Zeit für eine Pause.', 'i-sparkles');
     updateStatsSurfaces();
-    syncFocusMode();
+    if (route.name === 'stats') renderRoute(true, true);
 }
 
-function recordFocus(seconds) {
+function recordFocus(seconds, forceSave = false) {
+    if (!isFinite(seconds) || seconds <= 0) return;
     const key = dayKey();
-    stats.days[key] = (stats.days[key] || 0) + seconds;
+    stats.days[key] = Math.min(86400, (stats.days[key] || 0) + seconds);
     timer.lastSaved += seconds;
-    if (timer.lastSaved > 5) {
+    if (forceSave || timer.lastSaved >= 5) {
         saveStats();
         timer.lastSaved = 0;
+        if (route.name !== 'stats') markDirty('stats');
     }
 }
 
@@ -1209,13 +1361,9 @@ function streakDays() {
     let streak = 0;
     for (let i = 0; i < 365; i++) {
         const sec = stats.days[dayKey(shiftDay(-i))] || 0;
-        if (sec >= 60) {
-            streak++;
-        } else if (i === 0) {
-            continue;
-        } else {
-            break;
-        }
+        if (sec >= 60) streak++;
+        else if (i === 0) continue;
+        else break;
     }
     return streak;
 }
@@ -1225,13 +1373,16 @@ const displayedTime = () => (timer.state === 'idle' ? timer.duration : timer.rem
 function renderTimer() {
     const total = timer.duration || 1;
     const progress = clamp(1 - timer.remaining / total, 0, 1);
+    const clockStr = fmtClock(displayedTime());
+
     const heroTime = $('#heroTime');
     if (heroTime) {
-        heroTime.textContent = fmtClock(displayedTime());
+        heroTime.textContent = clockStr;
         heroTime.classList.toggle('running', timer.state === 'running');
     }
     const bar = $('#heroProgress');
     if (bar) bar.style.width = `${(progress * 100).toFixed(2)}%`;
+
     const start = $('#heroStart');
     if (start) {
         const label = start.querySelector('span');
@@ -1251,33 +1402,36 @@ function renderTimer() {
     });
     const progressEl = $('.hero-progress');
     if (progressEl) progressEl.setAttribute('aria-valuenow', String(Math.round(progress * 100)));
+
     syncFocusMode();
-    syncTimerChip();
+    syncTimerChip(clockStr);
     syncDocumentTitle();
 }
 
-let lastTitleSecond = -1;
-
+let lastTitleText = '';
 function syncDocumentTitle() {
     const t = currentTrack();
+    let next = 'Brain Music — Focus Studio';
     if (timer.state === 'running' || timer.state === 'paused') {
-        const second = Math.ceil(timer.remaining);
-        if (second === lastTitleSecond) return;
-        lastTitleSecond = second;
-        document.title = `${timer.state === 'running' ? '▶ ' : '⏸ '}${fmtClock(timer.remaining)}${t ? ` · ${t.name}` : ''} · Brain Music`;
-        return;
+        next = `${timer.state === 'running' ? '▶ ' : '⏸ '}${fmtClock(timer.remaining)}${t ? ` · ${t.name}` : ''} · Brain Music`;
+    } else if (t) {
+        next = `${t.name} · Brain Music`;
     }
-    lastTitleSecond = -1;
-    document.title = t ? `${t.name} · Brain Music` : 'Brain Music — Focus Studio';
+    if (next !== lastTitleText) {
+        lastTitleText = next;
+        document.title = next;
+    }
 }
 
-function syncTimerChip() {
+function syncTimerChip(clockStr) {
     const chip = $('#playerTimer');
     if (!chip) return;
     const active = timer.state === 'running' || timer.state === 'paused' || timer.state === 'done';
     chip.hidden = !active;
-    const value = $('#playerTimerValue');
-    if (value) value.textContent = fmtClock(displayedTime());
+    if (active) {
+        const value = $('#playerTimerValue');
+        if (value) value.textContent = clockStr || fmtClock(displayedTime());
+    }
 }
 
 function syncFocusMode() {
@@ -1292,7 +1446,9 @@ function syncFocusMode() {
     const phase = $('#focusPhase');
     const hint = $('#focusHint');
     const action = $('#focusToggle');
-    if (phase) phase.textContent = timer.state === 'running' ? 'Fokus läuft' : timer.state === 'paused' ? 'Pausiert' : timer.state === 'done' ? 'Session beendet' : 'Fokus-Session';
+    if (phase) {
+        phase.textContent = timer.state === 'running' ? 'Fokus läuft' : timer.state === 'paused' ? 'Pausiert' : timer.state === 'done' ? 'Session beendet' : 'Fokus-Session';
+    }
     if (hint) {
         hint.textContent = timer.state === 'running'
             ? 'Bleib dran. Du hast dir diese Zeit verdient.'
@@ -1309,36 +1465,40 @@ function syncFocusMode() {
         if (label) label.textContent = text;
         if (use) use.setAttribute('href', timer.state === 'running' ? '#i-pause' : '#i-play');
     }
-    const playIcon = $('#focusPlayIcon');
-    if (playIcon) playIcon.setAttribute('href', currentTrack() && !audio.paused ? '#i-pause' : '#i-play');
+    const playUse = $('#focusPlayUse');
+    if (playUse) playUse.setAttribute('href', currentTrack() && !audio.paused ? '#i-pause' : '#i-play');
     focusModeEl.classList.toggle('is-running', timer.state === 'running');
 }
 
 function updateStatsSurfaces() {
     const today = todaySeconds();
+    const todayMin = Math.round(today / 60);
+    const week = weekSeconds();
+    const streak = streakDays();
     const goal = settings.goal || DEFAULT_GOAL;
-    const goalText = `${fmtMinutes(today)}`;
+    const pct = clamp((today / 60) / goal * 100, 0, 100);
+    const goalText = fmtMinutes(today);
+
     $$('[data-today-minutes]').forEach((el) => { el.textContent = goalText; });
-    $$('[data-today-minutes-plain]').forEach((el) => { el.textContent = String(Math.round(today / 60)); });
-    $$('[data-week-hours]').forEach((el) => { el.textContent = (weekSeconds() / 3600).toFixed(1); });
-    $$('[data-week-minutes]').forEach((el) => { el.textContent = String(Math.round(weekSeconds() / 60)); });
+    $$('[data-today-minutes-plain]').forEach((el) => { el.textContent = String(todayMin); });
+    $$('[data-week-hours]').forEach((el) => { el.textContent = (week / 3600).toFixed(1); });
+    $$('[data-week-minutes]').forEach((el) => { el.textContent = String(Math.round(week / 60)); });
     $$('[data-session-count]').forEach((el) => { el.textContent = String(stats.sessions || 0); });
-    $$('[data-streak]').forEach((el) => { el.textContent = String(streakDays()); });
+    $$('[data-streak]').forEach((el) => { el.textContent = String(streak); });
     $$('[data-goal-value]').forEach((el) => { el.textContent = `${goal} Min`; });
     $$('[data-goal-label]').forEach((el) => { el.textContent = `Ziel: ${goal} Min`; });
 
-    const pct = clamp((today / 60) / goal * 100, 0, 100);
     const sidebarFill = $('#sidebarGoalFill');
     if (sidebarFill) sidebarFill.style.width = `${pct}%`;
     const sidebarMinutes = $('#sidebarMinutes');
-    if (sidebarMinutes) sidebarMinutes.textContent = String(Math.round(today / 60));
+    if (sidebarMinutes) sidebarMinutes.textContent = String(todayMin);
     const sidebarGoal = $('#sidebarGoalLabel');
     if (sidebarGoal) sidebarGoal.textContent = `Ziel: ${goal} Min`;
     const streakPill = $('#sidebarStreak');
     if (streakPill) {
         const num = streakPill.querySelector('span');
-        if (num) num.textContent = String(streakDays());
-        streakPill.title = `${streakDays()} Tage in Folge fokussiert`;
+        if (num) num.textContent = String(streak);
+        streakPill.title = `${streak} Tage in Folge fokussiert`;
     }
     const goalBar = $('#goalRingBar');
     if (goalBar) goalBar.style.strokeDashoffset = String(GOAL_C * (1 - pct / 100));
@@ -1346,28 +1506,23 @@ function updateStatsSurfaces() {
     if (goalPctLabel) goalPctLabel.textContent = `${Math.round(pct)} %`;
     const goalRemain = $('#goalRemain');
     if (goalRemain) {
-        const rest = Math.max(0, goal - Math.round(today / 60));
+        const rest = Math.max(0, goal - todayMin);
         goalRemain.textContent = rest > 0 ? `Noch ${rest} Min bis zum Tagesziel` : 'Tagesziel erreicht';
     }
     const heroToday = $('#heroToday');
-    if (heroToday) heroToday.textContent = String(Math.round(today / 60));
+    if (heroToday) heroToday.textContent = String(todayMin);
     const heroSessions = $('#heroSessions');
     if (heroSessions) heroSessions.textContent = String(stats.sessions || 0);
     const heroStreak = $('#heroStreak');
-    if (heroStreak) heroStreak.textContent = String(streakDays());
+    if (heroStreak) heroStreak.textContent = String(streak);
     updateConnection();
 }
 
 /* --------------------------------------------------------------------------
-   9 · Kleine UI-Bausteine
+   9 · Modals, Popovers & Toasts
    -------------------------------------------------------------------------- */
-/* Hinweise erscheinen nur, wenn man das Ergebnis nicht ohnehin sieht:
-   Fehler, Offline, Update, Datenverlust-Risiko. Bestätigungen für Dinge,
-   die direkt in der Oberfläche passieren (Playlist erstellt, Mix gestartet,
-   Favorit gesetzt), gibt es bewusst nicht mehr — die sieht man ja. */
-function toast(message, iconName = 'i-check', ms = 2600) {
+function toast(message, iconName = 'i-check', ms = 2400) {
     if (!toastRoot) return;
-    /* Nicht stapeln: der neueste Hinweis ersetzt den alten. */
     toastRoot.querySelectorAll('.toast').forEach((old) => old.remove());
     const el = document.createElement('div');
     el.className = 'toast';
@@ -1375,16 +1530,33 @@ function toast(message, iconName = 'i-check', ms = 2600) {
     toastRoot.appendChild(el);
     setTimeout(() => {
         el.classList.add('out');
-        setTimeout(() => el.remove(), 320);
+        setTimeout(() => el.remove(), 240);
     }, ms);
 }
 
+let activePopover = null;
+let activeMenuAnchor = null;
+
+function closePopover() {
+    if (activePopover) {
+        activePopover.remove();
+        activePopover = null;
+    }
+    if (activeMenuAnchor) {
+        activeMenuAnchor.setAttribute('aria-expanded', 'false');
+        activeMenuAnchor = null;
+    }
+}
+
 function closeOverlays(except) {
-    const overlay = $('.overlay');
-    if (overlay && overlay !== except) overlay.remove();
-    const pop = $('.popover');
-    if (pop && pop !== except) pop.remove();
-    $$('[data-menu-anchor]').forEach((b) => b.setAttribute('aria-expanded', 'false'));
+    const overlay = modalRoot ? modalRoot.firstElementChild : null;
+    if (overlay && overlay !== except) {
+        overlay.remove();
+        syncScrollLock();
+    }
+    if (activePopover && activePopover !== except) {
+        closePopover();
+    }
 }
 
 function openModal({ title, subtitle, body, footer, wide = false, onMount }) {
@@ -1403,15 +1575,18 @@ function openModal({ title, subtitle, body, footer, wide = false, onMount }) {
             <div class="modal-body">${body || ''}</div>
             ${footer ? `<div class="modal-foot">${footer}</div>` : ''}
         </div>`;
+    const dismiss = () => {
+        overlay.remove();
+        syncScrollLock();
+    };
     overlay.addEventListener('click', (event) => {
-        if (event.target === overlay || event.target.closest('[data-modal-close]')) {
-            overlay.remove();
-        }
+        if (event.target === overlay || event.target.closest('[data-modal-close]')) dismiss();
     });
     modalRoot.appendChild(overlay);
-    if (onMount) onMount(overlay);
+    syncScrollLock();
+    if (onMount) onMount(overlay, dismiss);
     const focusTarget = overlay.querySelector('.modal-body input, .modal-body [role="button"], .modal-foot .btn-primary');
-    if (focusTarget) setTimeout(() => focusTarget.focus({ preventScroll: true }), 60);
+    if (focusTarget) requestAnimationFrame(() => focusTarget.focus({ preventScroll: true }));
     return overlay;
 }
 
@@ -1423,9 +1598,9 @@ function confirmDialog({ title, message, confirmLabel = 'Löschen', onConfirm })
         footer: `
             <button class="btn btn-quiet" data-modal-close>Abbrechen</button>
             <button class="btn btn-danger" data-confirm>${esc(confirmLabel)}</button>`,
-        onMount(overlay) {
+        onMount(overlay, dismiss) {
             overlay.querySelector('[data-confirm]').addEventListener('click', () => {
-                overlay.remove();
+                dismiss();
                 onConfirm();
             });
         }
@@ -1449,12 +1624,13 @@ function openMenu(anchor, items) {
         const btn = event.target.closest('[data-menu-item]');
         if (!btn) return;
         const item = items[Number(btn.dataset.menuItem)];
-        pop.remove();
-        anchor.setAttribute('aria-expanded', 'false');
+        closePopover();
         if (item && item.action) item.action();
     });
     document.body.appendChild(pop);
     anchor.setAttribute('aria-expanded', 'true');
+    activePopover = pop;
+    activeMenuAnchor = anchor;
 
     const rect = anchor.getBoundingClientRect();
     const popRect = pop.getBoundingClientRect();
@@ -1468,47 +1644,34 @@ function openMenu(anchor, items) {
 }
 
 /* --------------------------------------------------------------------------
-   10 · Views
+   10 · Views (mit persistentem Context-Mapping & responsiven Covern)
    -------------------------------------------------------------------------- */
+const route = { name: 'home', param: null };
+const contexts = Object.create(null);
+
 function navigate(hash) {
     if (location.hash === hash) {
-        renderRoute(true);
+        renderRoute(false, true);
         return;
     }
     location.hash = hash;
 }
-const route = { name: 'home', param: null };
-const contexts = {};
-let ctxSeq = 0;
 
-function registerContext(ctx) {
-    const key = `ctx${++ctxSeq}`;
-    contexts[key] = ctx;
-    return key;
-}
-
-/* Kein loading="lazy" auf 1,7-KB-Thumbnails: iOS wartet damit bis zum
-   Scrollen, was wie ein leerer Kasten wirkt. decoded werden sie ohnehin
-   asynchron, und die sechs Dateien sind im HTML vorgeladen. */
-const THUMB_ATTRS = 'decoding="async"';
-
-const coverImg = (src, { small = true, lazy = true, sizes } = {}) => {
-    const loading = lazy ? ' loading="lazy"' : '';
-    if (!small) {
-        return `<img src="${esc(src)}" alt=""${loading} decoding="async" onerror="this.onerror=null;this.src='${esc(src)}'">`;
+const coverImg = (src, { card = false, sizes } = {}) => {
+    const two = thumbFor(src, 200);
+    if (card) {
+        const width = sizes || '(max-width: 760px) 46vw, 320px';
+        return `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="${width}" alt="" decoding="async">`;
     }
     const one = thumbFor(src, 96);
-    const two = thumbFor(src, 200);
     const width = sizes || '52px';
-    /* Die 96-px-Dateien sind ~1,7 KB und werden im HTML vorgeladen. Sie
-       direkt zu setzen ist schneller als jedes Nachladen von JS aus. */
-    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt="" ${THUMB_ATTRS} onerror="this.onerror=null;this.src='${esc(src)}'">`;
+    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt="" decoding="async">`;
 };
 
-function playlistCover(pl) {
+function playlistCover(pl, card = false) {
     const ids = pl.trackIds.filter((id) => TRACK_BY_ID.has(id));
     if (!ids.length) return gradientArt(pl.name);
-    if (ids.length === 1) return coverImg(TRACK_BY_ID.get(ids[0]).cover);
+    if (ids.length === 1) return coverImg(TRACK_BY_ID.get(ids[0]).cover, { card });
     const picks = ids.slice(0, 4).map((id) => TRACK_BY_ID.get(id).cover);
     while (picks.length < 4) picks.push(picks[picks.length - 1]);
     return `<div class="mosaic">${picks.map((src) => `<span>${coverImg(src)}</span>`).join('')}</div>`;
@@ -1516,58 +1679,60 @@ function playlistCover(pl) {
 
 function mixMeta(mix) {
     const count = mix.tracks.length;
-    return `${count} Titel · ${Math.round(mix.tracks.reduce((sum, id) => sum + (durations[id] || 210), 0) / 60)} Min`;
+    const knownAll = count > 0 && mix.tracks.every((id) => durations[id]);
+    if (knownAll) {
+        const mins = Math.round(mix.tracks.reduce((sum, id) => sum + durations[id], 0) / 60);
+        return `${count} Titel · ${mins} Min`;
+    }
+    return `${count} Titel`;
 }
 
 function trackRowHTML(track, index, ctxKey) {
-    const isCurrent = currentTrack() && currentTrack().id === track.id && !audio.paused;
+    const curr = currentTrack();
+    const isCurrent = !!(curr && curr.id === track.id);
+    const isPlaying = isCurrent && !audio.paused;
     const dur = durations[track.id];
     const plays = stats.plays[track.id] || 0;
+    const isLiked = liked.has(track.id);
     return `
-        <div class="track-row ${currentTrack() && currentTrack().id === track.id ? 'is-current' : ''}" data-track-row="${track.id}">
+        <div class="track-row ${isCurrent ? 'is-current' : ''}" data-track-row="${track.id}" data-ctx="${ctxKey}" data-index="${index}">
             <button class="track-index" data-action="play-track" data-ctx="${ctxKey}" data-index="${index}" aria-label="${esc(track.name)} abspielen">
                 <span class="num">${pad(index + 1)}</span>
-                <span class="track-play" data-mode="${isCurrent ? 'pause' : 'play'}">${isCurrent ? ICONS.pause : ICONS.play}</span>
+                <span class="track-play" data-mode="${isPlaying ? 'pause' : 'play'}">${isPlaying ? ICONS.pause : ICONS.play}</span>
             </button>
             <span class="track-art">${coverImg(track.cover)}</span>
             <span class="track-info">
                 <span class="track-title">${esc(track.name)}</span>
                 <span class="track-sub">${esc(track.genre)}${track.bpm ? `<span class="sep"></span>${track.bpm} BPM` : ''}</span>
             </span>
-            <span class="track-bpm">${plays ? `${plays}× gehört` : 'Neu'}</span>
-            <span class="track-dur">${dur ? fmtClock(dur) : '–:––'}</span>
-            <button class="icon-btn track-like ${liked.has(track.id) ? 'is-liked' : ''}" data-action="like" data-like-track="${track.id}" aria-label="Favorit" aria-pressed="${liked.has(track.id)}">
-                ${heartIcon(liked.has(track.id))}
+            <span class="track-bpm" data-track-plays="${track.id}">${plays ? `${plays}×` : ''}</span>
+            <span class="track-dur" data-track-dur="${track.id}">${dur ? fmtClock(dur) : (track.bpm ? `${track.bpm} BPM` : '—')}</span>
+            <button class="icon-btn track-like ${isLiked ? 'is-liked' : ''}" data-action="like" data-like-track="${track.id}" aria-label="Favorit" aria-pressed="${isLiked}">
+                ${heartIcon(isLiked)}
             </button>
-            <button class="icon-btn track-more" data-action="track-menu" data-track="${track.id}" data-menu-anchor aria-expanded="false" aria-label="Weitere Optionen">
+            <button class="icon-btn track-more" data-action="track-menu" data-track="${track.id}" data-ctx="${ctxKey}" data-menu-anchor aria-expanded="false" aria-label="Weitere Optionen">
                 ${ICONS.more}
             </button>
         </div>`;
 }
 
-function trackListHTML(ids, ctx) {
-    const ctxKey = registerContext(ctx);
+function trackListHTML(ids, ctx, ctxKey) {
+    contexts[ctxKey] = ctx;
     if (!ids.length) {
         return `<div class="empty-state"><span class="empty-icon">${icon('i-music')}</span><b>Noch keine Titel</b><p>Füge dieser Sammlung Titel hinzu, um loszulegen.</p></div>`;
     }
-    return `<div class="track-list">${ids.map((id, i) => trackRowHTML(TRACK_BY_ID.get(id), i, ctxKey)).join('')}</div>`;
+    return `<div class="track-list" data-ctx="${ctxKey}">${ids.map((id, i) => trackRowHTML(TRACK_BY_ID.get(id), i, ctxKey)).join('')}</div>`;
 }
 
 function mixContext(mix) {
-    return { ids: mix.tracks, label: mix.title, cover: mix.cover, type: 'mix', id: mix.id };
+    return { ids: [...mix.tracks], label: mix.title, cover: mix.cover, type: 'mix', id: mix.id };
 }
 
 function playlistContext(pl) {
     return { ids: [...pl.trackIds], label: pl.name, cover: null, type: 'playlist', id: pl.id };
 }
 
-const dateLabel = () => {
-    try {
-        return new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
-    } catch (err) {
-        return '';
-    }
-};
+const dateLabel = () => (FMT_LONG_DATE ? FMT_LONG_DATE.format(new Date()) : '');
 
 const greeting = () => {
     const h = new Date().getHours();
@@ -1583,9 +1748,9 @@ function moodCardHTML(mix, featured) {
         ? `<span class="collection-badge">${icon('i-sparkles')} Empfohlen</span>`
         : '';
     return `
-        <div class="mood-card">
+        <div class="mood-card" data-mix-card="${mix.id}" data-mix-title="${esc(mix.title)}">
             <a class="mood-card-link" href="#/mix/${mix.id}" aria-label="${esc(mix.title)} öffnen">
-                <img src="${esc(mix.cover)}" alt="" loading="lazy">
+                ${coverImg(mix.cover, { card: true, sizes: '(max-width: 760px) 46vw, 360px' })}
                 ${badge}
                 <span class="mood-card-body">
                     <span class="mood-card-title">
@@ -1600,19 +1765,35 @@ function moodCardHTML(mix, featured) {
 
 function ambientTileHTML(a) {
     const level = Math.round(ambientLevel(a.id) * 100);
+    const active = level > 0;
     return `
-        <div class="ambient-tile ${level > 0 ? 'is-active' : ''}" data-ambient-tile="${a.id}">
-            <div class="ambient-tile-head">
+        <div class="ambient-tile ${active ? 'is-active' : ''}" data-ambient-tile="${a.id}">
+            <div class="ambient-tile-head" data-action="ambient-toggle" data-ambient-tile-toggle="${a.id}">
                 <span class="ambient-icon">${icon(a.icon)}</span>
                 <span class="ambient-label">
                     <b>${esc(a.label)}</b>
-                    <span data-ambient-value>${level > 0 ? `${level} %` : esc(a.desc)}</span>
+                    <span data-ambient-value>${active ? `${level} %` : esc(a.desc)}</span>
                 </span>
-                <button class="icon-btn" data-action="ambient-toggle" data-ambient-tile-toggle="${a.id}" aria-label="${esc(a.label)} ein/aus" aria-pressed="${level > 0}">
-                    ${icon(level > 0 ? 'i-minus' : 'i-plus')}
-                </button>
+                <span class="icon-btn" role="button" tabindex="0" aria-label="${esc(a.label)} ein/aus" aria-pressed="${active}">
+                    ${icon(active ? 'i-minus' : 'i-plus')}
+                </span>
             </div>
             <input type="range" min="0" max="100" value="${level}" style="--fill:${level}%" data-ambient-range="${a.id}" aria-label="Lautstärke ${esc(a.label)}">
+        </div>`;
+}
+
+function favoritesCardHTML() {
+    if (!liked.size) return '';
+    return `
+        <div class="collection-card" data-mix-card="favorites" data-mix-title="Deine Favoriten">
+            <div class="collection-art">
+                <a class="cover-link" href="#/mix/favorites" aria-label="Deine Favoriten öffnen">${favoritesArt()}</a>
+                <button class="collection-play" data-action="play-mix" data-mix="favorites" aria-label="Deine Favoriten abspielen">${icon('i-play')}</button>
+            </div>
+            <a class="collection-meta" href="#/mix/favorites">
+                <b>Deine Favoriten</b>
+                <span>${liked.size} Titel</span>
+            </a>
         </div>`;
 }
 
@@ -1620,7 +1801,7 @@ function collectionCardHTML(pl) {
     return `
         <div class="collection-card" data-playlist-card="${pl.id}">
             <div class="collection-art">
-                <a class="cover-link" href="#/playlist/${pl.id}" aria-label="${esc(pl.name)} öffnen">${playlistCover(pl)}</a>
+                <a class="cover-link" href="#/playlist/${pl.id}" aria-label="${esc(pl.name)} öffnen">${playlistCover(pl, true)}</a>
                 <button class="collection-play" data-action="play-playlist" data-playlist="${pl.id}" aria-label="${esc(pl.name)} abspielen">${icon('i-play')}</button>
                 <button class="icon-btn collection-more" data-action="playlist-menu" data-playlist="${pl.id}" data-menu-anchor aria-expanded="false" aria-label="Optionen für ${esc(pl.name)}">${icon('i-more')}</button>
             </div>
@@ -1651,34 +1832,24 @@ function renderHome() {
     const pct = clamp((today / 60) / goal * 100, 0, 100);
     const favIds = [...liked].filter((id) => TRACK_BY_ID.has(id)).slice(0, 7);
     const recentIds = recent.filter((id) => TRACK_BY_ID.has(id)).slice(0, 7);
-    const suggestions = sortedByBpm(TRACKS.filter((t) => !liked.has(t.id))).slice(0, 7).map((t) => t.id);
+    const suggestions = TRACKS_BPM.filter((t) => !liked.has(t.id)).slice(0, 7).map((t) => t.id);
     const focusIds = favIds.length ? favIds : recentIds.length ? recentIds : suggestions;
     const focusTitle = favIds.length ? 'Deine Favoriten' : recentIds.length ? 'Zuletzt gehört' : 'Für dich';
+    const focusMoreHref = favIds.length ? '#/mix/favorites' : '#/library';
+    const focusMoreLabel = favIds.length && liked.size > 7 ? `Alle ${liked.size}` : 'Bibliothek';
 
     const mixCards = MIXES.map((mix, i) => moodCardHTML(mix, i === 0)).join('');
-    const collections = playlists.slice(0, 5).map(collectionCardHTML).join('') + addCollectionCardHTML();
+    const collections = favoritesCardHTML() + playlists.slice(0, 5).map(collectionCardHTML).join('') + addCollectionCardHTML();
+    const activeAmbients = AMBIENTS.filter((a) => ambientLevel(a.id) > 0.001).length;
 
-    view.innerHTML = `
-        <div class="view-head view-enter">
+    viewEls.home.innerHTML = `
+        <div class="view-head">
             <div>
                 <p class="eyebrow"><span class="dot"></span> ${esc(dateLabel())} · Focus Studio</p>
                 <h1 class="display">${esc(greeting())}. <em>Zeit zu fokussieren.</em></h1>
                 <p class="view-head-sub">Ein Timer, kuratierte Klänge und ein Klangraum, der Ablenkung einfach übertönt.</p>
             </div>
         </div>
-
-        ${currentTrack() ? `
-        <button class="now-strip" data-player="expand" aria-label="Player öffnen">
-            <span class="now-strip-art">${coverImg(currentTrack().cover)}</span>
-            <span class="now-strip-meta">
-                <span class="now-strip-label" data-now-label>${audio.paused ? 'Pausiert' : 'Jetzt läuft'}</span>
-                <span class="now-strip-title">${esc(currentTrack().name)}</span>
-            </span>
-            <span class="now-strip-eq ${audio.paused ? 'paused' : ''}" data-now-eq aria-hidden="true">
-                <i></i><i></i><i></i><i></i>
-            </span>
-            <span class="now-strip-open">${icon('i-expand')}</span>
-        </button>` : ''}
 
         <section class="focus-hero" aria-label="Fokus-Timer">
             <div class="focus-hero-main">
@@ -1689,7 +1860,7 @@ function renderHome() {
                     <button class="ghost-pill" data-action="open-focus">${icon('i-expand')}<span>Fokus-Modus</span></button>
                 </div>
                 <div class="hero-time-row">
-                    <div class="hero-time" id="heroTime">${fmtClock(displayedTime())}</div>
+                    <div class="hero-time ${timer.state === 'running' ? 'running' : ''}" id="heroTime">${fmtClock(displayedTime())}</div>
                     <div class="hero-meta">
                         <div class="hero-meta-item"><b id="heroToday">${Math.round(today / 60)}</b><span>Min heute</span></div>
                         <div class="hero-meta-div"></div>
@@ -1754,7 +1925,10 @@ function renderHome() {
                     <h2>Klangraum</h2>
                     <p class="hint">Mische ruhige Hintergründe zu deiner Musik — oder lass sie allein laufen.</p>
                 </div>
-                <span class="chip" id="ambientCount">Klangraum</span>
+                <div class="section-head-actions">
+                    <button class="text-btn" id="ambientReset" data-action="ambient-reset" ${activeAmbients ? '' : 'hidden'}>Alle aus</button>
+                    <span class="chip ${activeAmbients ? 'chip-accent' : ''}" id="ambientCount">${activeAmbients ? `${activeAmbients} aktiv` : 'Klangraum'}</span>
+                </div>
             </div>
             <div class="ambient-grid">${AMBIENTS.map(ambientTileHTML).join('')}</div>
         </section>
@@ -1770,23 +1944,22 @@ function renderHome() {
         <section class="section" id="homeTracks">
             <div class="section-head">
                 <h2>${focusTitle}</h2>
-                <a class="link-more" href="#/library">Bibliothek ${icon('i-arrow-right')}</a>
+                <a class="link-more" href="${focusMoreHref}">${focusMoreLabel} ${icon('i-arrow-right')}</a>
             </div>
-            ${trackListHTML(focusIds, { ids: focusIds, label: focusTitle, type: 'home' })}
+            ${trackListHTML(focusIds, { ids: focusIds, label: focusTitle, type: 'home' }, 'ctx-home')}
         </section>
     `;
     syncAmbientUI();
-    syncPlayer();
 }
 
 /* ---------- Sammlungen ---------- */
 function renderCollections() {
-    view.innerHTML = `
-        <div class="view-head view-enter">
+    viewEls.collections.innerHTML = `
+        <div class="view-head">
             <div>
                 <p class="eyebrow"><span class="dot"></span> Kuratiert vom Studio</p>
                 <h1 class="display">Sammlungen für <em>jede Art von Fokus.</em></h1>
-                <p class="view-head-sub">Sechs Handverlesene Welten aus 79 Titeln — und deine eigenen Playlists an einem Ort.</p>
+                <p class="view-head-sub">Sechs handverlesene Welten aus ${TRACKS.length} Titeln — und deine eigenen Playlists an einem Ort.</p>
             </div>
         </div>
 
@@ -1794,9 +1967,9 @@ function renderCollections() {
             <div class="section-head"><h2>Kuratiert</h2><span class="hint">${TRACKS.length} Titel · ${MIXES.length} Sammlungen</span></div>
             <div class="collection-row">
                 ${MIXES.map((mix, i) => `
-                    <div class="collection-card">
+                    <div class="collection-card" data-mix-card="${mix.id}" data-mix-title="${esc(mix.title)}">
                         <div class="collection-art">
-                            <a class="cover-link" href="#/mix/${mix.id}" aria-label="${esc(mix.title)} öffnen">${coverImg(mix.cover, { sizes: '(max-width: 760px) 40vw, 260px' })}</a>
+                            <a class="cover-link" href="#/mix/${mix.id}" aria-label="${esc(mix.title)} öffnen">${coverImg(mix.cover, { card: true, sizes: '(max-width: 760px) 46vw, 240px' })}</a>
                             ${i === 0 ? `<span class="collection-badge">${icon('i-sparkles')} Empfohlen</span>` : ''}
                             <button class="collection-play" data-action="play-mix" data-mix="${mix.id}" aria-label="${esc(mix.title)} abspielen">${icon('i-play')}</button>
                         </div>
@@ -1811,6 +1984,7 @@ function renderCollections() {
         <section class="section">
             <div class="section-head"><h2>Deine Playlists</h2><span class="hint">${playlists.length} ${playlists.length === 1 ? 'Sammlung' : 'Sammlungen'}</span></div>
             <div class="collection-row">
+                ${favoritesCardHTML()}
                 ${playlists.map(collectionCardHTML).join('')}
                 ${addCollectionCardHTML()}
             </div>
@@ -1822,9 +1996,11 @@ function renderCollections() {
 const libraryState = { query: '', genre: 'Alle', sort: 'name' };
 
 function renderLibrary() {
-    const genres = ['Alle', ...uniqueGenres()];
-    view.innerHTML = `
-        <div class="view-head view-enter">
+    const chips = ['Alle', FAV_CHIP, ...GENRES];
+    const sortLabel = libraryState.sort === 'name' ? 'A–Z' : libraryState.sort === 'bpm' ? 'BPM' : 'Beliebt';
+
+    viewEls.library.innerHTML = `
+        <div class="view-head">
             <div>
                 <p class="eyebrow"><span class="dot"></span> ${TRACKS.length} Titel</p>
                 <h1 class="display">Die <em>Bibliothek.</em></h1>
@@ -1835,13 +2011,17 @@ function renderLibrary() {
         <div class="toolbar">
             <label class="search-field ${libraryState.query ? 'has-value' : ''}" id="searchField">
                 ${icon('i-search')}
-                <input type="search" id="librarySearch" placeholder="Titel oder Genre suchen …" value="${esc(libraryState.query)}" aria-label="Bibliothek durchsuchen">
+                <input type="search" id="librarySearch" placeholder="Titel, Genre oder BPM suchen …" value="${esc(libraryState.query)}" aria-label="Bibliothek durchsuchen">
                 <button class="search-clear" data-action="clear-search" aria-label="Suche löschen">${icon('i-close')}</button>
             </label>
             <div class="filter-chips">
-                ${genres.map((g) => `<button class="filter-chip ${libraryState.genre === g ? 'active' : ''}" data-action="filter-genre" data-genre="${esc(g)}">${esc(g)}</button>`).join('')}
+                ${chips.map((g) => {
+                    const isFav = g === FAV_CHIP;
+                    const label = isFav ? `${ICONS.heartFill} Favoriten${liked.size ? ` (${liked.size})` : ''}` : esc(g);
+                    return `<button class="filter-chip ${libraryState.genre === g ? 'active' : ''}" data-action="filter-genre" data-genre="${esc(g)}">${label}</button>`;
+                }).join('')}
             </div>
-            <button class="btn btn-quiet" data-action="sort-library">${icon('i-chart')} ${libraryState.sort === 'name' ? 'A–Z' : libraryState.sort === 'bpm' ? 'BPM' : 'Beliebt'}</button>
+            <button class="btn btn-quiet" id="librarySortBtn" data-action="sort-library">${icon('i-chart')} <span>${sortLabel}</span></button>
         </div>
 
         <p class="result-count" id="resultCount" style="margin:0 0 12px"></p>
@@ -1850,25 +2030,22 @@ function renderLibrary() {
     renderLibraryList();
 }
 
-function uniqueGenres() {
-    const set = new Set(TRACKS.map((t) => t.genre));
-    return [...set].sort((a, b) => a.localeCompare(b, 'de'));
-}
-
-const normalize = (str) => String(str).toLowerCase().replace(/[^a-z0-9äöüß]+/g, '');
-
 function filteredTracks() {
     const rawQuery = libraryState.query.trim();
-    const q = normalize(rawQuery);
+    const q = rawQuery ? normalize(rawQuery) : '';
     const qLoose = rawQuery.toLowerCase();
-    let list = TRACKS.filter((t) => {
-        const genreOk = libraryState.genre === 'Alle' || t.genre === libraryState.genre;
-        const queryOk = !q || normalize(t.name).includes(q) || normalize(t.genre).includes(q) || t.name.toLowerCase().includes(qLoose) || String(t.bpm || '').includes(qLoose);
-        return genreOk && queryOk;
+    const base = libraryState.sort === 'bpm' ? TRACKS_BPM : TRACKS_ALPHA;
+
+    let list = base.filter((t) => {
+        if (libraryState.genre === FAV_CHIP && !liked.has(t.id)) return false;
+        if (libraryState.genre !== 'Alle' && libraryState.genre !== FAV_CHIP && t.genre !== libraryState.genre) return false;
+        if (!q) return true;
+        return t.searchNorm.includes(q) || t.searchRaw.includes(qLoose);
     });
-    if (libraryState.sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    else if (libraryState.sort === 'bpm') list = sortedByBpm(list);
-    else list = [...list].sort((a, b) => (stats.plays[b.id] || 0) - (stats.plays[a.id] || 0) || a.name.localeCompare(b.name, 'de'));
+
+    if (libraryState.sort === 'plays') {
+        list = [...list].sort((a, b) => (stats.plays[b.id] || 0) - (stats.plays[a.id] || 0) || a.name.localeCompare(b.name, 'de'));
+    }
     return list;
 }
 
@@ -1877,55 +2054,69 @@ function renderLibraryList() {
     const countEl = $('#resultCount');
     if (!listEl) return;
     const list = filteredTracks();
-    if (countEl) countEl.textContent = `${list.length} ${list.length === 1 ? 'Titel' : 'Titel'}${libraryState.genre !== 'Alle' ? ` · ${libraryState.genre}` : ''}`;
-    listEl.innerHTML = trackListHTML(list.map((t) => t.id), {
-        ids: list.map((t) => t.id),
+    if (countEl) {
+        countEl.textContent = `${list.length} Titel${libraryState.genre !== 'Alle' ? ` · ${libraryState.genre}` : ''}`;
+    }
+    if (list.length === 0) {
+        const emptyFav = libraryState.genre === FAV_CHIP && !libraryState.query;
+        listEl.innerHTML = `<div class="empty-state">
+            <span class="empty-icon">${icon(emptyFav ? 'i-heart' : 'i-search')}</span>
+            <b>${emptyFav ? 'Noch keine Favoriten' : 'Nichts gefunden'}</b>
+            <p>${emptyFav ? 'Markiere Titel mit dem Herz, um sie hier jederzeit griffbereit zu haben.' : 'Versuche einen anderen Begriff oder setze die Filter zurück.'}</p>
+            <button class="btn btn-ghost" data-action="reset-library" style="margin-top:12px">Alle Titel anzeigen</button>
+        </div>`;
+        return;
+    }
+    const ids = list.map((t) => t.id);
+    listEl.innerHTML = trackListHTML(ids, {
+        ids,
         label: libraryState.genre === 'Alle' ? 'Bibliothek' : libraryState.genre,
         type: 'library'
-    });
-    if (list.length === 0) {
-        listEl.innerHTML = `<div class="empty-state">
-            <span class="empty-icon">${icon('i-search')}</span>
-            <b>Nichts gefunden</b>
-            <p>Versuche einen anderen Begriff oder setze die Filter zurück.</p>
-            <button class="btn btn-ghost" data-action="reset-library" style="margin-top:12px">Filter zurücksetzen</button>
-        </div>`;
-    }
-    syncPlayer();
+    }, 'ctx-library');
 }
 
 /* ---------- Statistik ---------- */
 function renderStats() {
     const today = todaySeconds();
+    const todayMin = Math.round(today / 60);
     const goal = settings.goal || DEFAULT_GOAL;
     const pct = clamp((today / 60) / goal * 100, 0, 100);
     const week = weekSeconds();
     const weekAvg = week / 7;
+    const streak = streakDays();
+
     const days = [];
     for (let i = 6; i >= 0; i--) {
         const date = shiftDay(-i);
         const key = dayKey(date);
         days.push({
             key,
-            date,
             seconds: stats.days[key] || 0,
-            label: new Intl.DateTimeFormat('de-DE', { weekday: 'short' }).format(date).replace('.', ''),
+            label: FMT_WEEKDAY ? FMT_WEEKDAY.format(date).replace('.', '') : key.slice(-2),
             isToday: i === 0
         });
     }
-    /* Achse auf schöne Stufen runden, damit Balken nicht an der Decke kleben */
+
     const peak = Math.max(600, ...days.map((d) => d.seconds));
     const stepMinutes = peak <= 3600 ? 30 : peak <= 7200 ? 60 : 120;
     const axisSeconds = Math.ceil(peak / 60 / stepMinutes) * stepMinutes * 60;
 
     const top = Object.entries(stats.plays || {})
         .map(([id, plays]) => ({ track: TRACK_BY_ID.get(Number(id)), plays }))
-        .filter((x) => x.track)
+        .filter((x) => x.track && x.plays > 0)
         .sort((a, b) => b.plays - a.plays)
         .slice(0, 5);
 
-    view.innerHTML = `
-        <div class="view-head view-enter">
+    if (top.length) {
+        contexts['ctx-top'] = {
+            ids: top.map((x) => x.track.id),
+            label: 'Meistgehört',
+            type: 'stats'
+        };
+    }
+
+    viewEls.stats.innerHTML = `
+        <div class="view-head">
             <div>
                 <p class="eyebrow"><span class="dot"></span> Dein Fortschritt</p>
                 <h1 class="display">Konzentration, <em>die sich lohnt.</em></h1>
@@ -1936,8 +2127,8 @@ function renderStats() {
         <div class="stat-cards">
             <div class="stat-card">
                 <div class="stat-card-label">${icon('i-timer')} Heute</div>
-                <div class="stat-card-value"><span data-today-minutes-plain>${Math.round(today / 60)}</span><small>Min</small></div>
-                <div class="stat-card-foot">${pct >= 100 ? 'Tagesziel erreicht' : `Noch ${Math.max(0, goal - Math.round(today / 60))} Min bis zum Ziel`}</div>
+                <div class="stat-card-value"><span data-today-minutes-plain>${todayMin}</span><small>Min</small></div>
+                <div class="stat-card-foot">${pct >= 100 ? 'Tagesziel erreicht' : `Noch ${Math.max(0, goal - todayMin)} Min bis zum Ziel`}</div>
             </div>
             <div class="stat-card">
                 <div class="stat-card-label">${icon('i-target')} Wochenfokus</div>
@@ -1946,8 +2137,8 @@ function renderStats() {
             </div>
             <div class="stat-card">
                 <div class="stat-card-label">${icon('i-flame')} Serie</div>
-                <div class="stat-card-value"><span data-streak>${streakDays()}</span><small>Tage</small></div>
-                <div class="stat-card-foot">${streakDays() > 0 ? 'Bleib im Rhythmus' : 'Starte heute eine Serie'}</div>
+                <div class="stat-card-value"><span data-streak>${streak}</span><small>Tage</small></div>
+                <div class="stat-card-foot">${streak > 0 ? 'Bleib im Rhythmus' : 'Starte heute eine Serie'}</div>
             </div>
             <div class="stat-card">
                 <div class="stat-card-label">${icon('i-sparkles')} Sessions</div>
@@ -1979,7 +2170,7 @@ function renderStats() {
                 <div class="goal-editor">
                     <div>
                         <p>Tägliches Fokus-Ziel</p>
-                        <p class="hint" id="goalRemain">${pct >= 100 ? 'Tagesziel erreicht' : `Noch ${Math.max(0, goal - Math.round(today / 60))} Min bis zum Tagesziel`}</p>
+                        <p class="hint" id="goalRemain">${pct >= 100 ? 'Tagesziel erreicht' : `Noch ${Math.max(0, goal - todayMin)} Min bis zum Tagesziel`}</p>
                     </div>
                     <div class="stepper">
                         <button data-action="goal-step" data-step="-15" aria-label="Ziel verringern">${icon('i-minus')}</button>
@@ -1993,17 +2184,17 @@ function renderStats() {
                 <div class="panel-head">
                     <div>
                         <h2>Meistgehört</h2>
-                        <p>Deine Fokus-Favoriten</p>
+                        <p>Tippen zum direkten Abspielen</p>
                     </div>
                 </div>
                 ${top.length ? `<div class="top-list">
                     ${top.map((row, i) => `
-                        <div class="top-item">
+                        <button class="top-item" data-action="play-track" data-ctx="ctx-top" data-index="${i}">
                             <span class="top-rank">${i + 1}</span>
                             <span class="top-art">${coverImg(row.track.cover)}</span>
                             <span class="top-meta"><b>${esc(row.track.name)}</b><span>${esc(row.track.genre)}${row.track.bpm ? ` · ${row.track.bpm} BPM` : ''}</span></span>
                             <span class="top-count">${row.plays}×</span>
-                        </div>`).join('')}
+                        </button>`).join('')}
                 </div>` : `<div class="empty-state" style="padding:36px 12px">
                     <span class="empty-icon">${icon('i-headphones')}</span>
                     <b>Noch keine Wiedergaben</b>
@@ -2011,63 +2202,79 @@ function renderStats() {
                 </div>`}
             </div>
         </div>
+
+        <div class="stats-foot">
+            <span id="statsVersionLabel">Brain Music · Version ${APP_VERSION}</span>
+            <button class="text-btn" data-action="check-update">Nach Update suchen</button>
+        </div>
     `;
 }
 
 /* ---------- Detail ---------- */
 function renderDetail(type, id) {
     if (type === 'mix') {
-        const mix = MIX_BY_ID.get(id);
+        const mix = resolveMix(id);
         if (!mix) return renderNotFound();
         const ids = mix.tracks;
-        view.innerHTML = `
+        const heroArt = id === 'favorites'
+            ? favoritesArt()
+            : coverImg(mix.cover, { card: true, sizes: 'min(300px, 60vw)' });
+
+        viewEls.detail.innerHTML = `
             <a class="detail-back" href="#/collections">${icon('i-arrow-left')} Sammlungen</a>
-            <div class="detail-hero view-enter">
-                <div class="detail-cover">${coverImg(mix.cover, { sizes: 'min(300px, 60vw)' })}</div>
+            <div class="detail-hero">
+                <div class="detail-cover">${heroArt}</div>
                 <div class="detail-info">
-                    <p class="eyebrow" style="margin-bottom:0">${icon(mix.icon)} Kuratierte Sammlung</p>
+                    <p class="eyebrow" style="margin-bottom:0">${icon(mix.icon)} ${id === 'favorites' ? 'Persönliche Auswahl' : 'Kuratierte Sammlung'}</p>
                     <h1>${esc(mix.title)}</h1>
                     <div class="detail-sub">
                         <span>${esc(mix.tagline)}</span><span class="sep"></span>
-                        <span>${ids.length} Titel</span><span class="sep"></span>
-                        <span>${Math.round(ids.reduce((s, i) => s + (durations[i] || 210), 0) / 60)} Min</span>
+                        <span>${mixMeta(mix)}</span>
                     </div>
                     <p class="detail-desc">${esc(mix.desc)}</p>
-                    <div class="detail-actions">
-                        <button class="btn btn-primary btn-lg" data-action="play-mix" data-mix="${mix.id}">${icon('i-play')} Abspielen</button>
+                    ${ids.length ? `<div class="detail-actions">
+                        <button class="btn btn-primary btn-lg" data-action="play-mix" data-mix="${mix.id}" data-detail-play data-detail-type="mix" data-detail-id="${mix.id}">${icon('i-play')} <span>Abspielen</span></button>
                         <button class="btn btn-ghost" data-action="shuffle-mix" data-mix="${mix.id}">${icon('i-shuffle')} Mischen</button>
                         <button class="btn btn-ghost" data-action="timer-start-preset" data-minutes="25" data-mix="${mix.id}">${icon('i-timer')} 25-Min-Session</button>
-                    </div>
+                    </div>` : ''}
                 </div>
             </div>
-            ${trackListHTML(ids, mixContext(mix))}
+            ${ids.length ? trackListHTML(ids, mixContext(mix), 'ctx-detail') : `
+                <div class="empty-state">
+                    <span class="empty-icon">${icon('i-heart')}</span>
+                    <b>Noch keine Favoriten gespeichert</b>
+                    <p>Markiere Titel in der Bibliothek mit einem Herz.</p>
+                    <a class="btn btn-ghost" href="#/library" style="margin-top:12px">${icon('i-music')} Zur Bibliothek</a>
+                </div>`}
         `;
     } else {
         const pl = playlists.find((p) => p.id === id);
         if (!pl) return renderNotFound();
         const ids = pl.trackIds.filter((tid) => TRACK_BY_ID.has(tid));
-        view.innerHTML = `
+        const createdText = FMT_CREATED
+            ? FMT_CREATED.format(new Date(pl.createdAt || Date.now()))
+            : '';
+
+        viewEls.detail.innerHTML = `
             <a class="detail-back" href="#/collections">${icon('i-arrow-left')} Sammlungen</a>
-            <div class="detail-hero view-enter">
-                <div class="detail-cover">${playlistCover(pl)}</div>
+            <div class="detail-hero">
+                <div class="detail-cover">${playlistCover(pl, true)}</div>
                 <div class="detail-info">
                     <p class="eyebrow" style="margin-bottom:0">${icon('i-stack')} Deine Playlist</p>
                     <h1>${esc(pl.name)}</h1>
                     <div class="detail-sub">
-                        <span>${ids.length} Titel</span><span class="sep"></span>
-                        <span>${Math.round(ids.reduce((s, i) => s + (durations[i] || 210), 0) / 60)} Min</span>
-                        <span class="sep"></span>
-                        <span>Erstellt am ${new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(pl.createdAt || Date.now()))}</span>
+                        <span>${ids.length} Titel</span>
+                        ${createdText ? `<span class="sep"></span><span>Erstellt am ${esc(createdText)}</span>` : ''}
                     </div>
                     <div class="detail-actions">
-                        <button class="btn btn-primary btn-lg" data-action="play-playlist" data-playlist="${pl.id}">${icon('i-play')} Abspielen</button>
+                        <button class="btn btn-primary btn-lg" data-action="play-playlist" data-playlist="${pl.id}" data-detail-play data-detail-type="playlist" data-detail-id="${pl.id}">${icon('i-play')} <span>Abspielen</span></button>
                         <button class="btn btn-ghost" data-action="shuffle-playlist" data-playlist="${pl.id}">${icon('i-shuffle')} Mischen</button>
                         <button class="btn btn-ghost" data-action="edit-playlist" data-playlist="${pl.id}">${icon('i-edit')} Bearbeiten</button>
                         <button class="icon-btn" data-action="playlist-menu" data-playlist="${pl.id}" data-menu-anchor aria-expanded="false" aria-label="Weitere Optionen">${icon('i-more')}</button>
                     </div>
                 </div>
             </div>
-            ${ids.length ? trackListHTML(ids, playlistContext(pl)) : `
+            ${ids.length ? trackListHTML(ids, playlistContext(pl), 'ctx-detail') : `
                 <div class="empty-state">
                     <span class="empty-icon">${icon('i-music')}</span>
                     <b>Diese Playlist ist noch leer</b>
@@ -2076,11 +2283,10 @@ function renderDetail(type, id) {
                 </div>`}
         `;
     }
-    syncPlayer();
 }
 
 function renderNotFound() {
-    view.innerHTML = `
+    viewEls.detail.innerHTML = `
         <div class="empty-state" style="padding:120px 20px">
             <span class="empty-icon">${icon('i-search')}</span>
             <b>Seite nicht gefunden</b>
@@ -2089,7 +2295,7 @@ function renderNotFound() {
         </div>`;
 }
 
-/* ---------- Router ---------- */
+/* ---------- Router (gecachte Views, keine doppelten Renders) ---------- */
 function parseHash() {
     const raw = (location.hash || '#/').replace(/^#/, '');
     const parts = raw.split('/').filter(Boolean);
@@ -2100,102 +2306,146 @@ function parseHash() {
     return { name: 'home', param: null };
 }
 
-function renderRoute(keepPosition = false) {
+function renderRoute(keepPosition = false, force = false) {
     const parsed = parseHash();
-    const changed = parsed.name !== route.name || String(parsed.param) !== String(route.param);
+    const nextKey = parsed.param ? `${parsed.name}:${parsed.param.join(':')}` : parsed.name;
+    if (nextKey === currentRouteKey && !force && !dirtyViews.has(parsed.name)) {
+        return false;
+    }
+
+    const prevName = route.name;
+    if (currentRouteKey && prevName !== 'detail') {
+        scrollPositions[prevName] = window.scrollY || 0;
+    }
+    const savedScroll = window.scrollY || 0;
+
     route.name = parsed.name;
     route.param = parsed.param;
-
-    for (const key in contexts) delete contexts[key];
-    const scrollY = window.scrollY;
-    if (route.name === 'home') renderHome();
-    else if (route.name === 'collections') renderCollections();
-    else if (route.name === 'library') renderLibrary();
-    else if (route.name === 'stats') renderStats();
-    else if (route.name === 'detail') renderDetail(route.param[0], route.param[1]);
+    currentRouteKey = nextKey;
 
     updateNav();
-    syncPlayer();
-    updateStatsSurfaces();
-    if (!keepPosition) window.scrollTo(0, 0);
-    else if (!changed) window.scrollTo(0, scrollY);
-    return changed;
+
+    /* Nur aktiven View-Container sichtbar schalten */
+    for (const [name, el] of Object.entries(viewEls)) {
+        if (el) el.hidden = name !== route.name;
+    }
+
+    let didRender = false;
+    if (route.name === 'detail') {
+        if (force || detailRenderedKey !== nextKey || dirtyViews.has('detail')) {
+            renderDetail(route.param[0], route.param[1]);
+            detailRenderedKey = nextKey;
+            dirtyViews.delete('detail');
+            didRender = true;
+        }
+    } else if (force || dirtyViews.has(route.name)) {
+        if (route.name === 'home') renderHome();
+        else if (route.name === 'collections') renderCollections();
+        else if (route.name === 'library') renderLibrary();
+        else if (route.name === 'stats') renderStats();
+        dirtyViews.delete(route.name);
+        didRender = true;
+    }
+
+    if (didRender) {
+        syncPlayer();
+        updateStatsSurfaces();
+        if (route.name === 'home') renderTimer();
+    }
+
+    if (keepPosition) {
+        window.scrollTo(0, savedScroll);
+    } else if (route.name === 'detail') {
+        window.scrollTo(0, 0);
+    } else {
+        window.scrollTo(0, scrollPositions[route.name] || 0);
+    }
+    return true;
 }
 
-function updateNav() {
-    const navName = route.name === 'detail' ? (route.param[0] === 'mix' ? 'collections' : 'collections') : route.name;
-    $$('[data-nav]').forEach((el) => {
+function updateNav(overrideName) {
+    const navName = overrideName || (route.name === 'detail' ? 'collections' : route.name);
+    navLinks.forEach((el) => {
         el.classList.toggle('active', el.dataset.nav === navName);
     });
 }
 
 /* --------------------------------------------------------------------------
-   11 · Player UI / Queue
+   11 · Player-Overlay, Scroll-Lock & effiziente Queue
    -------------------------------------------------------------------------- */
-
-/* Scroll-Sperre für Overlays.
-   Auf iOS reicht `overflow: hidden` nicht — das Gummiband reicht weiter an die
-   Seite durch. Deshalb wird die Seite fixiert und die Position gemerkt, damit
-   beim Schließen nichts springt. */
-const scrollLock = { y: 0, count: 0 };
-
-function lockScroll() {
-    if (scrollLock.count === 0) {
-        scrollLock.y = window.scrollY || window.pageYOffset || 0;
-        document.body.style.top = `-${scrollLock.y}px`;
-        document.body.classList.add('no-scroll');
-    }
-    scrollLock.count++;
-}
-
-function unlockScroll() {
-    scrollLock.count = Math.max(0, scrollLock.count - 1);
-    if (scrollLock.count > 0) return;
-    const y = scrollLock.y;
-    document.body.classList.remove('no-scroll');
-    document.body.style.top = '';
-    window.scrollTo(0, y);
+function syncScrollLock() {
+    const anyOpen = playerEl.classList.contains('open')
+        || focusModeEl.classList.contains('open')
+        || !!(modalRoot && modalRoot.firstElementChild);
+    document.documentElement.classList.toggle('overlay-open', anyOpen);
 }
 
 function openPlayer() {
     if (!currentTrack()) return;
     playerEl.classList.add('open');
     playerEl.setAttribute('aria-hidden', 'false');
-    lockScroll();
+    syncScrollLock();
+    updateSeekUI();
     renderQueue();
 }
 
 function closePlayer() {
-    if (playerEl.classList.contains('open')) {
-        playerEl.classList.remove('open', 'show-queue');
-        playerEl.setAttribute('aria-hidden', 'true');
-        unlockScroll();
-    }
+    if (!playerEl.classList.contains('open')) return;
+    playerEl.classList.remove('open', 'show-queue');
+    playerEl.setAttribute('aria-hidden', 'true');
+    syncScrollLock();
 }
+
+let renderedQueueIds = '';
 
 function renderQueue() {
     const list = $('#queueList');
     if (!list) return;
     if (!currentTrack()) {
+        renderedQueueIds = '';
         list.innerHTML = '<div class="queue-empty">Noch keine Warteschlange.</div>';
         return;
     }
     const label = playback.context ? playback.context.label : 'Warteschlange';
     const head = $('.queue-head h2');
     if (head) head.textContent = label;
-    list.innerHTML = playback.queue.map((id, i) => {
-        const t = TRACK_BY_ID.get(id);
-        if (!t) return '';
-        return `<li>
-            <button class="queue-item ${i === playback.index ? 'is-current' : ''}" data-action="queue-jump" data-index="${i}">
-                <span class="queue-item-index">${i === playback.index ? '▸' : pad(i + 1)}</span>
-                <span class="queue-item-art">${coverImg(t.cover)}</span>
-                <span class="queue-item-meta"><b>${esc(t.name)}</b><span>${esc(t.genre)}${t.bpm ? ` · ${t.bpm} BPM` : ''}</span></span>
-            </button>
-        </li>`;
-    }).join('');
-    const current = list.querySelector('.is-current');
-    if (current) current.scrollIntoView({ block: 'nearest' });
+
+    const sig = playback.queue.join(',');
+    if (sig !== renderedQueueIds) {
+        renderedQueueIds = sig;
+        list.innerHTML = playback.queue.map((id, i) => {
+            const t = TRACK_BY_ID.get(id);
+            if (!t) return '';
+            const active = i === playback.index;
+            return `<li>
+                <button class="queue-item ${active ? 'is-current' : ''}" data-action="queue-jump" data-index="${i}">
+                    <span class="queue-item-index">${active ? '▸' : pad(i + 1)}</span>
+                    <span class="queue-item-art">${coverImg(t.cover)}</span>
+                    <span class="queue-item-meta"><b>${esc(t.name)}</b><span>${esc(t.genre)}${t.bpm ? ` · ${t.bpm} BPM` : ''}</span></span>
+                </button>
+            </li>`;
+        }).join('');
+    } else {
+        /* Gleiche Queue -> nur aktiven Index verschieben statt alle Knoten neu zu bauen */
+        const prev = list.querySelector('.queue-item.is-current');
+        if (prev) {
+            prev.classList.remove('is-current');
+            const prevIdx = Number(prev.dataset.index);
+            const idxEl = prev.querySelector('.queue-item-index');
+            if (idxEl) idxEl.textContent = pad(prevIdx + 1);
+        }
+        const curr = list.querySelector(`[data-index="${playback.index}"]`);
+        if (curr) {
+            curr.classList.add('is-current');
+            const idxEl = curr.querySelector('.queue-item-index');
+            if (idxEl) idxEl.textContent = '▸';
+        }
+    }
+
+    requestAnimationFrame(() => {
+        const current = list.querySelector('.is-current');
+        if (current) current.scrollIntoView({ block: 'nearest' });
+    });
 }
 
 function renderQueueIfVisible() {
@@ -2205,58 +2455,53 @@ function renderQueueIfVisible() {
 function seekInit(el, useThumb) {
     const ratioFromEvent = (event) => {
         const rect = el.getBoundingClientRect();
-        return clamp((event.clientX - rect.left) / rect.width, 0, 1);
+        return clamp((event.clientX - rect.left) / (rect.width || 1), 0, 1);
     };
     el.addEventListener('pointerdown', (event) => {
         if (!audio.duration) return;
         el.classList.add('dragging');
-        if (el.setPointerCapture) el.setPointerCapture(event.pointerId);
-        const ratio = ratioFromEvent(event);
-        if (useThumb) {
-            const pct = `${ratio * 100}%`;
-            const fill = $('#playerSeekFill');
-            const thumb = $('#playerSeekThumb');
-            if (fill) fill.style.width = pct;
-            if (thumb) thumb.style.left = pct;
+        if (el.setPointerCapture) {
+            try { el.setPointerCapture(event.pointerId); } catch (err) { /* noop */ }
         }
-        seekTo(ratio);
-        const move = (e) => {
+        const apply = (e) => {
             const r = ratioFromEvent(e);
             if (useThumb) {
+                const pct = `${r * 100}%`;
                 const fill = $('#playerSeekFill');
                 const thumb = $('#playerSeekThumb');
-                if (fill) fill.style.width = `${r * 100}%`;
-                if (thumb) thumb.style.left = `${r * 100}%`;
+                if (fill) fill.style.width = pct;
+                if (thumb) thumb.style.left = pct;
             }
             seekTo(r);
         };
+        apply(event);
         const up = () => {
             el.classList.remove('dragging');
-            el.removeEventListener('pointermove', move);
+            el.removeEventListener('pointermove', apply);
             el.removeEventListener('pointerup', up);
+            el.removeEventListener('pointercancel', up);
         };
-        el.addEventListener('pointermove', move);
+        el.addEventListener('pointermove', apply);
         el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
     });
 }
 
 /* --------------------------------------------------------------------------
    12 · Playlist-Modals
    -------------------------------------------------------------------------- */
-function playlistPickerMount(overlay, selectedIds, name = '') {
+function playlistPickerMount(overlay, selectedIds) {
     const listEl = overlay.querySelector('#pickerList');
     const nameInput = overlay.querySelector('#playlistName');
     const countEl = overlay.querySelector('#pickCount');
     const selected = new Set(selectedIds);
 
-    const paint = () => {
+    const updateCount = () => {
         if (countEl) countEl.innerHTML = `<b>${selected.size}</b> Titel ausgewählt`;
-        overlay.querySelectorAll('.pick-row').forEach((row) => {
-            row.classList.toggle('selected', selected.has(Number(row.dataset.track)));
-        });
     };
+    updateCount();
 
-    listEl.innerHTML = TRACKS.map((t) => `
+    listEl.innerHTML = TRACKS_ALPHA.map((t) => `
         <div class="pick-row ${selected.has(t.id) ? 'selected' : ''}" data-track="${t.id}" role="button" tabindex="0">
             <span class="pick-art">${coverImg(t.cover)}</span>
             <span class="pick-meta"><b>${esc(t.name)}</b><span>${esc(t.genre)}${t.bpm ? ` · ${t.bpm} BPM` : ''}</span></span>
@@ -2265,9 +2510,14 @@ function playlistPickerMount(overlay, selectedIds, name = '') {
 
     const toggle = (row) => {
         const id = Number(row.dataset.track);
-        if (selected.has(id)) selected.delete(id);
-        else selected.add(id);
-        paint();
+        if (selected.has(id)) {
+            selected.delete(id);
+            row.classList.remove('selected');
+        } else {
+            selected.add(id);
+            row.classList.add('selected');
+        }
+        updateCount();
     };
 
     listEl.addEventListener('click', (event) => {
@@ -2288,8 +2538,7 @@ function playlistPickerMount(overlay, selectedIds, name = '') {
         overlay.querySelectorAll('.pick-row').forEach((row) => {
             const id = Number(row.dataset.track);
             const t = TRACK_BY_ID.get(id);
-            const visible = !q || normalize(t.name).includes(q) || normalize(t.genre).includes(q);
-            row.style.display = visible ? '' : 'none';
+            row.style.display = !q || t.searchNorm.includes(q) ? '' : 'none';
         });
     });
 
@@ -2319,7 +2568,7 @@ function openPlaylistCreator(preselectedTrackId) {
             <span class="spacer">Leer lassen? Du kannst Titel später hinzufügen.</span>
             <button class="btn btn-quiet" data-modal-close>Abbrechen</button>
             <button class="btn btn-primary" data-save>Sammlung erstellen</button>`,
-        onMount(overlay) {
+        onMount(overlay, dismiss) {
             const { selected, nameInput } = playlistPickerMount(overlay, selectedInit);
             overlay.querySelector('[data-save]').addEventListener('click', () => {
                 const name = (nameInput.value || '').trim();
@@ -2337,8 +2586,9 @@ function openPlaylistCreator(preselectedTrackId) {
                 };
                 playlists.push(pl);
                 savePlaylists();
-                overlay.remove();
-                            navigate(`#/playlist/${pl.id}`);
+                markDirty('home', 'collections', 'detail');
+                dismiss();
+                navigate(`#/playlist/${pl.id}`);
             });
         }
     });
@@ -2368,7 +2618,7 @@ function openPlaylistEditor(plId) {
             <span class="spacer"></span>
             <button class="btn btn-quiet" data-modal-close>Abbrechen</button>
             <button class="btn btn-primary" data-save>Speichern</button>`,
-        onMount(overlay) {
+        onMount(overlay, dismiss) {
             const { selected, nameInput } = playlistPickerMount(overlay, pl.trackIds);
             overlay.querySelector('[data-save]').addEventListener('click', () => {
                 const name = (nameInput.value || '').trim();
@@ -2381,8 +2631,9 @@ function openPlaylistEditor(plId) {
                 pl.name = name.slice(0, 60);
                 pl.trackIds = [...selected];
                 savePlaylists();
-                overlay.remove();
-                            renderRoute(true);
+                markDirty('home', 'collections', 'detail');
+                dismiss();
+                renderRoute(true, true);
             });
         }
     });
@@ -2404,20 +2655,23 @@ function openAddToPlaylist(trackId) {
         </div>` : `<p class="hint" style="margin-bottom:6px">Du hast noch keine eigene Sammlung.</p>`,
         footer: `<button class="btn btn-ghost" data-modal-close>Schließen</button>
                  <button class="btn btn-primary" data-new>Neue Sammlung</button>`,
-        onMount(overlay) {
+        onMount(overlay, dismiss) {
             overlay.querySelectorAll('[data-add]').forEach((btn) => {
                 btn.addEventListener('click', () => {
                     const pl = playlists.find((p) => p.id === btn.dataset.add);
                     if (!pl || pl.trackIds.includes(trackId)) return;
                     pl.trackIds.push(trackId);
                     savePlaylists();
-                    overlay.remove();
+                    markDirty('home', 'collections', 'detail');
+                    dismiss();
                     toast(`Zu „${pl.name}“ hinzugefügt`, 'i-check');
-                    renderRoute(true);
+                    if (route.name === 'collections' || (route.name === 'detail' && route.param?.[1] === pl.id)) {
+                        renderRoute(true, true);
+                    }
                 });
             });
             overlay.querySelector('[data-new]').addEventListener('click', () => {
-                overlay.remove();
+                dismiss();
                 openPlaylistCreator(trackId);
             });
         }
@@ -2448,39 +2702,53 @@ function chime() {
 }
 
 /* --------------------------------------------------------------------------
-   14 · Events
+   14 · Events & Aktionen
    -------------------------------------------------------------------------- */
 function handleAction(action, el) {
     switch (action) {
         case 'play-mix': {
-            const mix = MIX_BY_ID.get(el.dataset.mix);
-            if (!mix) return;
+            const mix = resolveMix(el.dataset.mix);
+            if (!mix || !mix.tracks.length) {
+                toast('Diese Sammlung enthält noch keine Titel.');
+                return;
+            }
             const isSame = playback.context && playback.context.type === 'mix' && playback.context.id === mix.id;
-            if (isSame) {
+            if (isSame && currentTrack()) {
                 togglePlay();
                 return;
             }
-            playContext(mix.tracks, 0, { id: mix.id, label: mix.title, cover: mix.cover, type: 'mix' });
+            playContext(mix.tracks, 0, mixContext(mix));
             return;
         }
         case 'shuffle-mix': {
-            const mix = MIX_BY_ID.get(el.dataset.mix);
-            if (!mix) return;
+            const mix = resolveMix(el.dataset.mix);
+            if (!mix || !mix.tracks.length) return;
             playback.shuffle = true;
             settings.shuffle = true;
             saveSettings();
             playContext(mix.tracks, Math.floor(Math.random() * mix.tracks.length), mixContext(mix));
-                return;
+            return;
         }
         case 'play-playlist': {
             const pl = playlists.find((p) => p.id === el.dataset.playlist);
-            if (!pl || !pl.trackIds.length) return toast('Diese Playlist ist noch leer.');
+            if (!pl || !pl.trackIds.length) {
+                toast('Diese Playlist ist noch leer.');
+                return;
+            }
+            const isSame = playback.context && playback.context.type === 'playlist' && playback.context.id === pl.id;
+            if (isSame && currentTrack()) {
+                togglePlay();
+                return;
+            }
             playContext(pl.trackIds, 0, playlistContext(pl));
             return;
         }
         case 'shuffle-playlist': {
             const pl = playlists.find((p) => p.id === el.dataset.playlist);
-            if (!pl || !pl.trackIds.length) return toast('Diese Playlist ist noch leer.');
+            if (!pl || !pl.trackIds.length) {
+                toast('Diese Playlist ist noch leer.');
+                return;
+            }
             playback.shuffle = true;
             settings.shuffle = true;
             saveSettings();
@@ -2498,52 +2766,104 @@ function handleAction(action, el) {
             playContext(ctx.ids, index, { id: ctx.id, label: ctx.label, cover: ctx.cover, type: ctx.type });
             return;
         }
-        case 'like': {
+        case 'like':
             toggleLike(Number(el.dataset.likeTrack));
             return;
-        }
         case 'track-menu': {
             const track = TRACK_BY_ID.get(Number(el.dataset.track));
             if (!track) return;
-            openMenu(el, [
-                { icon: 'i-play', label: 'Jetzt abspielen', action: () => {
-                    const ctxEntry = Object.values(contexts).reverse().find((c) => c.ids.includes(track.id));
-                    if (ctxEntry) playContext(ctxEntry.ids, ctxEntry.ids.indexOf(track.id), { id: ctxEntry.id, label: ctxEntry.label, cover: ctxEntry.cover, type: ctxEntry.type });
-                    else playContext([track.id], 0, { label: track.name, cover: track.cover, type: 'single' });
-                } },
-                { icon: 'i-queue', label: 'Als Nächstes', small: 'Warteschlange', action: () => {
-                    const insertAt = playback.queue.length ? playback.index + 1 : 0;
-                    playback.queue.splice(insertAt, 0, track.id);
-                    if (playback.index < 0) playback.index = 0;
-                    renderQueue();
-                                } },
-                { icon: liked.has(track.id) ? 'i-heart-fill' : 'i-heart', label: liked.has(track.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten', action: () => toggleLike(track.id) },
-                { icon: 'i-stack', label: 'Zu Sammlung hinzufügen', action: () => openAddToPlaylist(track.id) }
-            ]);
+            const ctxEntry = contexts[el.dataset.ctx];
+            const items = [
+                {
+                    icon: 'i-play',
+                    label: 'Jetzt abspielen',
+                    action: () => {
+                        if (ctxEntry && ctxEntry.ids.includes(track.id)) {
+                            playContext(ctxEntry.ids, ctxEntry.ids.indexOf(track.id), { id: ctxEntry.id, label: ctxEntry.label, cover: ctxEntry.cover, type: ctxEntry.type });
+                        } else {
+                            playContext([track.id], 0, { label: track.name, cover: track.cover, type: 'single' });
+                        }
+                    }
+                },
+                {
+                    icon: 'i-queue',
+                    label: 'Als Nächstes',
+                    small: 'Warteschlange',
+                    action: () => {
+                        if (!playback.queue.length || !currentTrack()) {
+                            playContext([track.id], 0, { label: track.name, cover: track.cover, type: 'single' });
+                            return;
+                        }
+                        const insertAt = clamp(playback.index + 1, 0, playback.queue.length);
+                        playback.queue.splice(insertAt, 0, track.id);
+                        renderedQueueIds = '';
+                        renderQueueIfVisible();
+                        scheduleNextPreload();
+                        toast(`„${track.name}“ als Nächstes eingereiht`, 'i-queue');
+                    }
+                },
+                {
+                    icon: liked.has(track.id) ? 'i-heart-fill' : 'i-heart',
+                    label: liked.has(track.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten',
+                    action: () => toggleLike(track.id)
+                },
+                {
+                    icon: 'i-stack',
+                    label: 'Zu Sammlung hinzufügen',
+                    action: () => openAddToPlaylist(track.id)
+                }
+            ];
+            if (ctxEntry && ctxEntry.type === 'playlist' && ctxEntry.id) {
+                const pl = playlists.find((p) => p.id === ctxEntry.id);
+                if (pl) {
+                    items.push({
+                        icon: 'i-trash',
+                        label: 'Aus Playlist entfernen',
+                        danger: true,
+                        action: () => {
+                            pl.trackIds = pl.trackIds.filter((tid) => tid !== track.id);
+                            savePlaylists();
+                            markDirty('home', 'collections', 'detail');
+                            renderRoute(true, true);
+                        }
+                    });
+                }
+            }
+            openMenu(el, items);
             return;
         }
         case 'playlist-menu': {
             const pl = playlists.find((p) => p.id === el.dataset.playlist);
             if (!pl) return;
             openMenu(el, [
-                { icon: 'i-play', label: 'Abspielen', action: () => {
-                    if (!pl.trackIds.length) return toast('Diese Playlist ist noch leer.');
-                    playContext(pl.trackIds, 0, playlistContext(pl));
-                } },
+                {
+                    icon: 'i-play',
+                    label: 'Abspielen',
+                    action: () => {
+                        if (!pl.trackIds.length) return toast('Diese Playlist ist noch leer.');
+                        playContext(pl.trackIds, 0, playlistContext(pl));
+                    }
+                },
                 { icon: 'i-edit', label: 'Umbenennen & bearbeiten', action: () => openPlaylistEditor(pl.id) },
                 { icon: 'i-arrow-up-right', label: 'Öffnen', action: () => navigate(`#/playlist/${pl.id}`) },
-                { icon: 'i-trash', label: 'Playlist löschen', danger: true, action: () => {
-                    confirmDialog({
-                        title: 'Playlist löschen?',
-                        message: `„${pl.name}“ wird dauerhaft entfernt. Die Titel bleiben in der Bibliothek.`,
-                        onConfirm: () => {
-                            playlists = playlists.filter((p) => p.id !== pl.id);
-                            savePlaylists();
-                                                if (location.hash === `#/playlist/${pl.id}`) navigate('#/collections');
-                            else renderRoute(true);
-                        }
-                    });
-                } }
+                {
+                    icon: 'i-trash',
+                    label: 'Playlist löschen',
+                    danger: true,
+                    action: () => {
+                        confirmDialog({
+                            title: 'Playlist löschen?',
+                            message: `„${pl.name}“ wird dauerhaft entfernt. Die Titel bleiben in der Bibliothek.`,
+                            onConfirm: () => {
+                                playlists = playlists.filter((p) => p.id !== pl.id);
+                                savePlaylists();
+                                markDirty('home', 'collections', 'detail');
+                                if (location.hash === `#/playlist/${pl.id}`) navigate('#/collections');
+                                else renderRoute(true, true);
+                            }
+                        });
+                    }
+                }
             ]);
             return;
         }
@@ -2556,20 +2876,15 @@ function handleAction(action, el) {
         case 'ambient-toggle':
             toggleAmbient(el.dataset.ambientTileToggle);
             return;
+        case 'ambient-reset':
+            resetAllAmbients();
+            return;
         case 'ambient-focus-toggle':
             toggleAmbient(el.dataset.ambientChip);
             return;
-        case 'preset': {
-            const minutes = Number(el.dataset.preset);
-            if (timer.state === 'running' || timer.state === 'paused') {
-                timer.duration = minutes * 60;
-                timer.remaining = minutes * 60;
-                timer.state = 'idle';
-                stopTimerLoop();
-            }
-            setPreset(minutes);
+        case 'preset':
+            setPreset(Number(el.dataset.preset));
             return;
-        }
         case 'timer-toggle':
             timerToggle();
             return;
@@ -2589,6 +2904,9 @@ function handleAction(action, el) {
         case 'check-update':
             if (window.bmCheckUpdate) window.bmCheckUpdate();
             return;
+        case 'apply-update':
+            takeUpdate(true);
+            return;
         case 'queue-jump':
             playQueueAt(Number(el.dataset.index));
             return;
@@ -2602,8 +2920,10 @@ function handleAction(action, el) {
             }
             playback.queue = currentId ? [currentId, ...rest] : rest;
             playback.index = 0;
+            renderedQueueIds = '';
             renderQueue();
-                    return;
+            scheduleNextPreload();
+            return;
         }
         case 'queue-close':
             playerEl.classList.remove('show-queue');
@@ -2624,47 +2944,61 @@ function handleAction(action, el) {
         }
         case 'sort-library': {
             libraryState.sort = libraryState.sort === 'name' ? 'bpm' : libraryState.sort === 'bpm' ? 'plays' : 'name';
-            renderRoute(true);
+            const sortLabel = libraryState.sort === 'name' ? 'A–Z' : libraryState.sort === 'bpm' ? 'BPM' : 'Beliebt';
+            const sortSpan = $('#librarySortBtn span');
+            if (sortSpan) sortSpan.textContent = sortLabel;
+            renderLibraryList();
             return;
         }
         case 'reset-library': {
             libraryState.query = '';
             libraryState.genre = 'Alle';
-            renderRoute(true);
+            const input = $('#librarySearch');
+            if (input) input.value = '';
+            $('#searchField')?.classList.remove('has-value');
+            $$('.filter-chip').forEach((c) => c.classList.toggle('active', c.dataset.genre === 'Alle'));
+            renderLibraryList();
             return;
         }
         case 'timer-start-preset': {
             const minutes = Number(el.dataset.minutes) || 25;
-            const mix = el.dataset.mix ? MIX_BY_ID.get(el.dataset.mix) : null;
+            const mix = el.dataset.mix ? resolveMix(el.dataset.mix) : null;
             setPreset(minutes);
-            if (mix) playContext(mix.tracks, 0, mixContext(mix));
-            if (timer.state !== 'running') timerToggle();
+            if (mix && mix.tracks.length) playContext(mix.tracks, 0, mixContext(mix));
+            if (timer.state !== 'running') startTimer();
             return;
         }
         default:
     }
 }
 
-/* Globaler Klick-Handler */
 document.addEventListener('click', (event) => {
     const actionEl = event.target.closest('[data-action]');
     if (actionEl) {
         event.preventDefault();
-        handleAction(actionEl.dataset.action, actionEl);
         const action = actionEl.dataset.action;
-        if (action !== 'track-menu' && action !== 'playlist-menu') $('.popover')?.remove();
-        return;
-    }
-    const row = event.target.closest('.track-row');
-    if (row && !event.target.closest('button, a, input')) {
-        const trackId = Number(row.dataset.trackRow);
-        const ctxEntry = Object.values(contexts).reverse().find((c) => c.ids.includes(trackId));
-        if (ctxEntry) {
-            if (currentTrack() && currentTrack().id === trackId) togglePlay();
-            else playContext(ctxEntry.ids, ctxEntry.ids.indexOf(trackId), { id: ctxEntry.id, label: ctxEntry.label, cover: ctxEntry.cover, type: ctxEntry.type });
+        handleAction(action, actionEl);
+        if (activePopover && action !== 'track-menu' && action !== 'playlist-menu') {
+            closePopover();
         }
         return;
     }
+
+    const row = event.target.closest('.track-row');
+    if (row && !event.target.closest('button, a, input')) {
+        const ctx = contexts[row.dataset.ctx];
+        const index = Number(row.dataset.index);
+        if (ctx && Number.isFinite(index)) {
+            const trackId = ctx.ids[index];
+            if (currentTrack() && currentTrack().id === trackId && playback.context && playback.context.label === ctx.label) {
+                togglePlay();
+            } else {
+                playContext(ctx.ids, index, { id: ctx.id, label: ctx.label, cover: ctx.cover, type: ctx.type });
+            }
+        }
+        return;
+    }
+
     const focusAction = event.target.closest('[data-focus]');
     if (focusAction) {
         const action = focusAction.dataset.focus;
@@ -2673,7 +3007,7 @@ document.addEventListener('click', (event) => {
         else if (action === 'reset') resetTimer();
         return;
     }
-    // Player actions
+
     const playerAction = event.target.closest('[data-player]');
     if (playerAction) {
         const action = playerAction.dataset.player;
@@ -2691,70 +3025,63 @@ document.addEventListener('click', (event) => {
             settings.shuffle = playback.shuffle;
             saveSettings();
             syncPlayer();
-            } else if (action === 'repeat') {
+        } else if (action === 'repeat') {
             playback.repeat = playback.repeat === 'off' ? 'all' : playback.repeat === 'all' ? 'one' : 'off';
             settings.repeat = playback.repeat;
             saveSettings();
             syncPlayer();
-            const labels = { off: 'Wiederholen aus', all: 'Ganze Warteschlange wiederholen', one: 'Titel wiederholen' };
-            } else if (action === 'mute') {
+        } else if (action === 'mute') {
             audio.muted = !audio.muted;
             updateVolumeUI();
-        } else if (action === 'seek') {
-            // handled by pointer
         }
         return;
     }
-    // Navigation
+
     const navA = event.target.closest('a[href^="#/"]');
     if (navA) {
-        const href = navA.getAttribute('href');
-        if (href === '#/' || href.startsWith('#/collections')) {
-            closePlayer();
-            closeOverlays();
-        }
+        if (navA.dataset.nav) updateNav(navA.dataset.nav);
+        closePlayer();
+        closeOverlays();
     }
-    if (!event.target.closest('.popover') && !event.target.closest('[data-menu-anchor]')) {
-        $('.popover')?.remove();
+
+    if (activePopover && !event.target.closest('.popover') && !event.target.closest('[data-menu-anchor]')) {
+        closePopover();
     }
 });
 
-document.addEventListener('change', (event) => {
-    const target = event.target;
-    if (target.matches('[data-ambient-range]')) {
-        setAmbient(target.dataset.ambientRange, Number(target.value) / 100);
-    }
-    if (target.id === 'playerVolume') {
-        setVolume(Number(target.value));
-    }
-});
-
+let searchFrame = 0;
 document.addEventListener('input', (event) => {
     const target = event.target;
     if (target.matches('[data-ambient-range]')) {
         target.style.setProperty('--fill', `${target.value}%`);
         setAmbient(target.dataset.ambientRange, Number(target.value) / 100);
+        return;
     }
     if (target.id === 'playerVolume') {
         target.style.setProperty('--fill', `${Number(target.value) * 100}%`);
         setVolume(Number(target.value));
+        return;
     }
     if (target.id === 'librarySearch') {
         libraryState.query = target.value;
         $('#searchField')?.classList.toggle('has-value', !!target.value);
-        renderLibraryList();
-        return;
+        if (searchFrame) cancelAnimationFrame(searchFrame);
+        searchFrame = requestAnimationFrame(() => {
+            searchFrame = 0;
+            renderLibraryList();
+        });
     }
 });
 
 document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {
-        if ($('.overlay')) {
-            $('.overlay').remove();
+        if (activePopover) {
+            closePopover();
             return;
         }
-        if ($('.popover')) {
-            $('.popover').remove();
+        if (modalRoot && modalRoot.firstElementChild) {
+            modalRoot.firstElementChild.remove();
+            syncScrollLock();
             return;
         }
         if (focusModeEl.classList.contains('open')) {
@@ -2779,14 +3106,18 @@ document.addEventListener('keydown', (event) => {
     }
 });
 
-/* Audio events */
-audio.addEventListener('play', () => { syncPlayer(); syncFocusMode(); });
-audio.addEventListener('pause', () => {
-    stopPlaceholder();
+/* Audio-Events */
+audio.addEventListener('play', () => {
     syncPlayer();
     syncFocusMode();
 });
-/* Fortschritt über rAF statt bei jedem timeupdate neu layouten. */
+audio.addEventListener('pause', () => {
+    setBuffering(false);
+    syncPlayer();
+    syncFocusMode();
+    if (updatePending) takeUpdate(false);
+});
+
 let seekFrame = 0;
 audio.addEventListener('timeupdate', () => {
     if (seekFrame) return;
@@ -2795,16 +3126,20 @@ audio.addEventListener('timeupdate', () => {
         updateSeekUI();
     });
 });
+
 audio.addEventListener('loadedmetadata', () => {
     const t = currentTrack();
     if (t && audio.duration && isFinite(audio.duration) && audio.duration > 1) {
-        durations[t.id] = Math.round(audio.duration);
+        const durSec = Math.round(audio.duration);
+        durations[t.id] = durSec;
         write(LS.durations, durations);
-        const row = document.querySelector(`[data-track-row="${t.id}"] .track-dur`);
-        if (row) row.textContent = fmtClock(audio.duration);
+        $$(`[data-track-dur="${t.id}"]`).forEach((el) => {
+            el.textContent = fmtClock(durSec);
+        });
     }
     updateSeekUI();
 });
+
 audio.addEventListener('ended', () => {
     playback.errors = 0;
     if (playback.repeat === 'one') {
@@ -2813,7 +3148,6 @@ audio.addEventListener('ended', () => {
         return;
     }
     const atEnd = playback.index >= playback.queue.length - 1;
-    /* Während einer laufenden Fokus-Session läuft der Soundtrack weiter. */
     if (atEnd && timer.state === 'running' && playback.queue.length > 1) {
         playback.history.push(playback.index);
         playQueueAt(0);
@@ -2821,49 +3155,51 @@ audio.addEventListener('ended', () => {
     }
     nextTrack(true);
 });
+
 audio.addEventListener('playing', () => {
     playback.errors = 0;
-    stopPlaceholder();
+    setBuffering(false);
+    updateConnection();
     ensureAmbientNodes();
-    if (audio.volume < settings.volume - 0.02) fadeTo(settings.volume, 420);
+    scheduleNextPreload();
 });
-
-function ensureAmbientNodes() {
-    AMBIENTS.forEach((a) => {
-        const level = ambientLevel(a.id);
-        if (level > 0.001 && !ambient.nodes[a.id] && ambient.ctx) {
-            setAmbient(a.id, level);
-        }
-    });
-}
-audio.addEventListener('waiting', () => setBuffering(true));
-audio.addEventListener('stalled', () => setBuffering(true));
-audio.addEventListener('playing', () => setBuffering(false));
-audio.addEventListener('canplay', () => setBuffering(false));
-audio.addEventListener('pause', () => setBuffering(false));
+audio.addEventListener('canplay', () => {
+    setBuffering(false);
+    updateConnection();
+});
+audio.addEventListener('waiting', () => {
+    if (!audio.paused) {
+        setBuffering(true);
+        updateConnection();
+    }
+});
+audio.addEventListener('stalled', () => {
+    if (!audio.paused && audio.readyState < 3) {
+        setBuffering(true);
+        updateConnection();
+    }
+});
 audio.addEventListener('error', () => {
     const t = currentTrack();
-    stopPlaceholder();
     setBuffering(false);
     playback.errors = (playback.errors || 0) + 1;
     if (!navigator.onLine) {
         document.body.classList.remove('is-playing');
+        updateConnection();
         toast('Du bist offline — die Musik pausiert, der Timer läuft weiter.', 'i-waves');
         return;
     }
     if (playback.errors <= 2) {
-        toast(`„${t ? t.name : 'Titel'}“ konnte nicht geladen werden — nächster Titel.`, 'i-waves');
-        setTimeout(() => nextTrack(true), 700);
+        toast(`„${t ? t.name : 'Titel'}“ nicht erreichbar — nächster Titel.`, 'i-waves');
+        setTimeout(() => nextTrack(true), 500);
     } else {
         toast('Audio-Quelle nicht erreichbar. Prüfe deine Verbindung.', 'i-waves');
         audio.pause();
     }
 });
 
-/* Player-Overlay öffnen/schließen per Klick auf Mini-Cover etc. */
-$('#mini').addEventListener('click', (event) => {
-    if (event.target.closest('[data-player="toggle"], [data-player="like"], [data-player="prev"], [data-player="next"]')) return;
-    if (event.target.closest('.mini-seek')) return;
+miniEl.addEventListener('click', (event) => {
+    if (event.target.closest('[data-player="toggle"], [data-player="like"], [data-player="prev"], [data-player="next"], .mini-seek')) return;
     openPlayer();
 });
 
@@ -2883,7 +3219,7 @@ function openFocusMode() {
     renderFocusAmbient();
     focusModeEl.classList.add('open');
     focusModeEl.setAttribute('aria-hidden', 'false');
-    lockScroll();
+    syncScrollLock();
     syncFocusMode();
     if (!currentTrack()) {
         const hint = $('#focusHint');
@@ -2895,84 +3231,143 @@ function closeFocusMode() {
     if (!focusModeEl.classList.contains('open')) return;
     focusModeEl.classList.remove('open');
     focusModeEl.setAttribute('aria-hidden', 'true');
-    unlockScroll();
+    syncScrollLock();
 }
 
 /* --------------------------------------------------------------------------
-   16 · Metadaten-Sonde
-   Lädt Dauer-Infos im Hintergrund (nur wenige parallel, nur wenn online).
+   16 · Updates (unterbricht niemals laufende Musik)
    -------------------------------------------------------------------------- */
-/* Dauer-Ermittlung: läuft höchstens einmal pro Sitzung und höchstens mit
-   zwei Anfragen gleichzeitig. Vorher feuerte jeder Reiterwechsel bis zu
-   14 versteckte Audio-Requests gegen Dropbox — das blockierte Bilder und
-   ließ die App träge wirken. */
-const probe = { queue: [], active: 0, max: 1, seen: new Set(), booted: false };
+const APP_VERSION = '2026.11.29.3';
+const UPDATE_CHECK_MS = 30 * 60 * 1000;
+const RELOAD_FLAG = 'bm.reloadedAt';
+let updatePending = false;
+let reloading = false;
+let requestUpdateCheck = null;
 
-function queueDurationProbe(ids) {
-    if (!navigator.onLine) return;
-    const list = (ids || []).filter((id) => {
-        if (!TRACK_BY_ID.has(id) || durations[id] || probe.seen.has(id)) return false;
-        probe.seen.add(id);
-        return true;
-    });
-    probe.queue = [...probe.queue, ...list];
-    pumpDurationProbe();
+function flushState() {
+    try {
+        saveSettings();
+        write(LS.playlists, playlists);
+        write(LS.likes, [...liked]);
+        write(LS.stats, stats);
+        write(LS.durations, durations);
+        write(LS.recent, recent);
+        saveTimer();
+    } catch (err) { /* noop */ }
 }
 
-/* Nur die tatsächlich sichtbaren Titel bekommen eine Dauer-Probe —
-   begrenzt, damit Musikdaten nie mit den Covern um Bandbreite streiten. */
-function probeVisibleDurations() {
-    if (probe.booted) return;
-    probe.booted = true;
-    const ids = [];
-    $$('#view [data-track-row]').forEach((row) => {
-        const id = Number(row.dataset.trackRow);
-        if (id && ids.length < 6) ids.push(id);
-    });
-    queueDurationProbe(ids);
+function showUpdateReady() {
+    const pill = $('#updatePill');
+    if (pill) pill.hidden = false;
+    const statsLabel = $('#statsVersionLabel');
+    if (statsLabel) statsLabel.textContent = 'Neue Version bereit — tippe rechts zum Laden';
 }
 
-function pumpDurationProbe() {
-    while (probe.active < probe.max && probe.queue.length) {
-        const id = probe.queue.shift();
-        const track = TRACK_BY_ID.get(id);
-        if (!track || durations[id]) continue;
-        probe.active++;
-        const audioProbe = document.createElement('audio');
-        audioProbe.preload = 'metadata';
-        audioProbe.muted = true;
-        let done = false;
-        const finish = () => {
-            if (done) return;
-            done = true;
-            probe.active--;
-            audioProbe.src = '';
-            pumpDurationProbe();
-        };
-        const timerId = setTimeout(finish, 12000);
-        audioProbe.addEventListener('loadedmetadata', () => {
-            clearTimeout(timerId);
-            if (audioProbe.duration && isFinite(audioProbe.duration) && audioProbe.duration > 1) {
-                durations[id] = Math.round(audioProbe.duration);
-                write(LS.durations, durations);
-                const row = document.querySelector(`[data-track-row="${id}"] .track-dur`);
-                if (row) row.textContent = fmtClock(durations[id]);
-            }
-            finish();
-        }, { once: true });
-        audioProbe.addEventListener('error', () => {
-            clearTimeout(timerId);
-            finish();
-        }, { once: true });
-        audioProbe.src = track.src;
+function takeUpdate(manual = false) {
+    if ((!updatePending && !manual) || reloading) return;
+    /* Automatischer Reload nur, wenn gerade keine Musik läuft */
+    if (!manual && !audio.paused) {
+        showUpdateReady();
+        return;
     }
+    reloading = true;
+    const last = Number(sessionStorage.getItem(RELOAD_FLAG) || 0);
+    if (!manual && Date.now() - last < 15000) {
+        reloading = false;
+        return;
+    }
+    sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
+    flushState();
+    location.reload();
+}
+
+window.bmCheckUpdate = async () => {
+    if (!navigator.onLine) {
+        toast('Offline — Update-Prüfung später', 'i-download');
+        return;
+    }
+    if (updatePending) {
+        takeUpdate(true);
+        return;
+    }
+    if (requestUpdateCheck) {
+        const found = await requestUpdateCheck();
+        if (!found && !updatePending) {
+            toast(`Brain Music ist aktuell (${APP_VERSION})`, 'i-check');
+        }
+        return;
+    }
+    toast(`Brain Music ist aktuell (${APP_VERSION})`, 'i-check');
+};
+
+function setupUpdater() {
+    const sw = navigator.serviceWorker;
+    const hadController = !!sw.controller;
+    let registration = null;
+    let checking = false;
+
+    const requestUpdate = () => {
+        if (!hadController) return;
+        updatePending = true;
+        showUpdateReady();
+        takeUpdate(false);
+    };
+
+    const watch = (worker) => {
+        if (!worker) return;
+        const settle = () => {
+            if (worker.state === 'activated') requestUpdate();
+        };
+        if (worker.state === 'activated') requestUpdate();
+        worker.addEventListener('statechange', settle);
+    };
+
+    const check = async () => {
+        if (!registration || checking || !navigator.onLine) return false;
+        checking = true;
+        try {
+            await registration.update();
+            if (registration.waiting) {
+                requestUpdate();
+                checking = false;
+                return true;
+            }
+            if (registration.installing) {
+                watch(registration.installing);
+                checking = false;
+                return true;
+            }
+        } catch (err) { /* offline */ }
+        checking = false;
+        return false;
+    };
+
+    requestUpdateCheck = check;
+
+    sw.addEventListener('message', (event) => {
+        if (event.data && event.data.type === 'bm:update') requestUpdate();
+    });
+    sw.addEventListener('controllerchange', requestUpdate);
+
+    (async () => {
+        try {
+            registration = await sw.register('sw.js', { updateViaCache: 'none' });
+            watch(registration.installing || registration.waiting);
+            if (registration.waiting) requestUpdate();
+
+            window.setInterval(check, UPDATE_CHECK_MS);
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') check();
+            });
+            window.addEventListener('online', check);
+        } catch (err) { /* privat / file:// */ }
+    })();
 }
 
 /* --------------------------------------------------------------------------
    17 · Init
    -------------------------------------------------------------------------- */
 function init() {
-    /* Seek-Bereiche */
     const seekEl = $('#playerSeek');
     if (seekEl) {
         seekInit(seekEl, true);
@@ -2991,264 +3386,56 @@ function init() {
         });
     }
     const miniSeek = $('.mini-seek');
-    if (miniSeek) {
-        miniSeek.addEventListener('click', (event) => {
-            if (!audio.duration) return;
-            const rect = miniSeek.getBoundingClientRect();
-            seekTo((event.clientX - rect.left) / rect.width);
-        });
-    }
+    if (miniSeek) seekInit(miniSeek, false);
 
     audio.volume = settings.volume;
-
-    playback.shuffle = !!settings.shuffle;
-    playback.repeat = settings.repeat || 'off';
-
     if (!PRESETS.includes(settings.preset)) settings.preset = 25;
     timer.duration = settings.preset * 60;
     timer.remaining = settings.preset * 60;
 
-    /* Laufende oder pausierte Session aus der letzten Sitzung zurückholen.
-       Das ist auch für Auto-Updates wichtig: ein Reload darf keine
-       Fokus-Session vernichten. */
     if (restoreTimer() && timer.state === 'running') {
         startTimerLoop();
     }
 
+    if (!location.hash) history.replaceState(null, '', '#/');
+
+    /* Einziger Hash-Listener — vermeidet den früheren doppelten Render pro Klick */
     window.addEventListener('hashchange', () => {
-        closePlayer();
-        closeOverlays();
-        renderRoute();
-    });
-    window.addEventListener('popstate', () => {
         closePlayer();
         closeOverlays();
         renderRoute();
     });
 
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) saveStats();
+        if (document.hidden) {
+            saveStats();
+            saveTimer();
+        } else if (timer.state === 'running') {
+            renderTimer();
+            updateStatsSurfaces();
+        }
     });
-    window.addEventListener('online', () => {
-        updateConnection();
-    });
+
+    window.addEventListener('online', updateConnection);
     window.addEventListener('offline', () => {
         updateConnection();
         toast('Offline — Timer läuft weiter, Musik pausiert', 'i-waves');
     });
 
-    window.addEventListener('pagehide', () => {
-        saveStats();
-        saveTimer();
-        probe.queue = [];
-    });
+    window.addEventListener('pagehide', flushState);
 
     renderRoute();
     updateVolumeUI();
-    updateStatsSurfaces();
-    syncAmbientUI();
     renderTimer();
     updateSeekUI();
-    syncLikeButtons();
-    updateConnection();
 
-    /* Dauer-Metadaten erst nach dem ersten Nutzerkontakt (oder nach 12 s
-       Leerlauf). Direkt nach dem Start konkurriert sonst jeder Request mit
-       den Covern um dieselbe Leitung. */
-    const scheduleProbe = () => {
-        const start = () => probeVisibleDurations();
-        ['pointerdown', 'keydown', 'touchstart'].forEach((evt) => {
-            window.addEventListener(evt, start, { once: true, passive: true });
-        });
-        setTimeout(start, 12000);
-    };
-    scheduleProbe();
-
-    /* URL-Sync für Nav */
-    if (!location.hash) history.replaceState(null, '', '#/');
-
-    /* Versionsanzeige ist unabhängig vom Service Worker — sie soll auch dann
-       stimmen, wenn die Registrierung scheitert (z. B. im privaten Modus). */
-    paintVersionLabel();
-
-    /* PWA: Service Worker registrieren (nur über http/https) */
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-        window.addEventListener('load', () => setupUpdater());
+        window.addEventListener('load', setupUpdater, { once: true });
     }
-}
-
-/* --------------------------------------------------------------------------
-   Automatische Updates
-   --------------------------------------------------------------------------
-   Die App-Shell läuft „Netzwerk zuerst“, ist online also ohnehin frisch.
-   Zusätzlich prüft die App beim Start, beim Zurückkehren in den Vordergrund
-   und alle 30 Minuten nach einer neuen SW-Version. Findet sie eine, übernimmt
-   sie diese und lädt einmal neu — Playlists, Favoriten und Statistiken liegen
-   in localStorage und bleiben dabei unberührt.
-
-   Läuft gerade Musik, wird der Reload verschoben, bis sie pausiert: ein
-   Update soll niemals mitten in einen Track grätschen.
-   -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.2';
-
-function paintVersionLabel() {
-    const label = $('#updateLabel');
-    if (label) label.textContent = `Version ${APP_VERSION}`;
-}
-
-/* Manueller Anstoß — wichtig für installierte Apps, die lange im Hintergrund
-   lagen: ein Tipp genügt. Gibt es keinen Service Worker (privater Modus,
-   älterer Browser), holt ein Reload die frische Version direkt vom Netz. */
-window.bmCheckUpdate = async () => {
-    if (requestUpdateCheck) {
-        requestUpdateCheck();
-        return;
-    }
-    if (!navigator.onLine) {
-        toast('Offline — Update-Prüfung später', 'i-download');
-        return;
-    }
-    flushState();
-    location.reload();
-};
-const UPDATE_CHECK_MS = 30 * 60 * 1000;
-const RELOAD_FLAG = 'bm.reloadedAt';
-let updatePending = false;
-let reloading = false;
-/* Wird von setupUpdater gesetzt; ohne Service Worker bleibt der Rückfall aktiv. */
-let requestUpdateCheck = null;
-
-/* Vor dem Reload alles hart sichern, damit offene Änderungen nicht verloren gehen. */
-function flushState() {
-    try {
-        saveSettings();
-        write(LS.playlists, playlists);
-        write(LS.likes, [...liked]);
-        write(LS.stats, stats);
-        write(LS.durations, durations);
-        write(LS.recent, recent);
-        saveTimer();
-    } catch (err) { /* Speicher voll — was geschrieben ist, bleibt geschrieben */ }
-}
-
-/* Nimmt ein bereitliegendes Update an.
-   Bewusst ohne Rücksicht auf laufende Musik: Wer die App nachts schließt,
-   bekommt sonst nie ein Update, weil der Reload auf eine Pause wartet, die
-   nie kommt. Der Zustand (inklusive Timer) ist gesichert, der Neustart
-   dauert wenige Zehntelsekunden. */
-function takeUpdate() {
-    if (!updatePending || reloading) return;
-    reloading = true;
-    const last = Number(sessionStorage.getItem(RELOAD_FLAG) || 0);
-    if (Date.now() - last < 15000) {  /* Schleifenschutz */
-        reloading = false;
-        return;
-    }
-    sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
-    flushState();
-    location.reload();
-}
-
-function setupUpdater() {
-    const sw = navigator.serviceWorker;
-    /* Nur eine bereits kontrollierte Seite muss neu laden. Bei der allerersten
-       Installation hat die Seite noch keinen Controller — dort wäre ein
-       Reload unnötig und würde die User Experience stören. */
-    const hadController = !!sw.controller;
-    let registration = null;
-    let checking = false;
-
-    const paintUpdateLabel = () => {
-        const label = $('#updateLabel');
-        if (!label) return;
-        label.textContent = updatePending ? 'Neue Version bereit' : `Version ${APP_VERSION}`;
-        const dot = $('#updateDot');
-        if (dot) dot.classList.toggle('is-fresh', updatePending);
-    };
-
-    const requestUpdate = () => {
-        if (!hadController) return;
-        if (!updatePending) toast('Neue Version wird geladen …', 'i-download');
-        updatePending = true;
-        paintUpdateLabel();
-        takeUpdate();
-    };
-
-    /* Der Versions-Button übergibt hierher, sobald ein Service Worker da ist. */
-    requestUpdateCheck = async () => {
-        paintUpdateLabel();
-        if (!navigator.onLine) {
-            toast('Offline — Update-Prüfung später', 'i-download');
-            return;
-        }
-        if (!registration) {
-            try { registration = await sw.register('sw.js', { updateViaCache: 'none' }); } catch (err) { /* egal */ }
-        }
-        checking = false;
-        await check();
-        /* Der SW antwortet über 'message'/'controllerchange'; bleibt es ruhig,
-           ist die App bereits aktuell. */
-    };
-
-    const watch = (worker) => {
-        if (!worker) return;
-        const settle = () => {
-            if (worker.state === 'activated') requestUpdate();
-        };
-        if (worker.state === 'activated') requestUpdate();
-        worker.addEventListener('statechange', settle);
-    };
-
-    const check = async () => {
-        if (!registration || checking || !navigator.onLine) return;
-        checking = true;
-        try {
-            await registration.update();
-            if (registration.waiting) requestUpdate();
-            if (registration.installing) watch(registration.installing);
-        } catch (err) { /* offline oder Update-Server nicht erreichbar */ }
-        checking = false;
-    };
-
-    sw.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'bm:update') requestUpdate();
-    });
-
-    sw.addEventListener('controllerchange', requestUpdate);
-
-    const boot = async () => {
-        try {
-            registration = await sw.register('sw.js', { updateViaCache: 'none' });
-            watch(registration.installing || registration.waiting);
-            if (registration.waiting) requestUpdate();
-
-            window.setInterval(check, UPDATE_CHECK_MS);
-
-            /* Beim Zurückkehren aus dem Hintergrund sofort prüfen. Auf dem
-               Homescreen passiert das nach jedem Entsperren — so wird ein
-               Update bemerkt, ohne dass man die App neu starten muss. */
-            document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState !== 'visible') return;
-                check();
-                /* Zweite Chance nach kurzer Wartezeit: direkt nach dem
-                   Aufwachen ist das Netz manchmal noch nicht bereit. */
-                window.setTimeout(check, 3000);
-            });
-
-            window.addEventListener('online', check);
-            window.addEventListener('pageshow', (event) => {
-                if (event.persisted) check();
-            });
-            paintUpdateLabel();
-            check();
-        } catch (err) { /* offline nicht verfügbar */ }
-    };
-
-    boot();
 }
 
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', init);
+    document.addEventListener('DOMContentLoaded', init, { once: true });
 } else {
     init();
 }
