@@ -3,15 +3,15 @@
    im Hintergrund revalidieren und Audio-Streams nie abfangen.
 */
 
-const VERSION = 'brain-music-v11';
+const VERSION = 'brain-music-v12';
 let cacheRef = null;
 const getCache = () => cacheRef || (cacheRef = caches.open(VERSION));
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=11',
-    './script.js?v=11',
+    './styles.css?v=12',
+    './script.js?v=12',
     './manifest.json',
     './assets/icons/favicon.ico',
     './assets/icons/icon-512.png',
@@ -63,10 +63,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
     event.waitUntil((async () => {
         const keys = await caches.keys();
-        await Promise.all(keys.filter((key) => key !== VERSION).map((key) => caches.delete(key)));
+        const oldKeys = keys.filter((key) => key !== VERSION);
+        await Promise.all(oldKeys.map((key) => caches.delete(key)));
         cacheRef = await caches.open(VERSION);
         await self.clients.claim();
-        await notifyClients();
+        if (oldKeys.length) await notifyClients();
     })());
 });
 

@@ -3453,11 +3453,10 @@ function closeFocusMode() {
 }
 
 /* --------------------------------------------------------------------------
-   16 · Updates (unterbricht niemals laufende Musik)
+   16 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.7';
+const APP_VERSION = '2026.11.29.8';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
-const RELOAD_FLAG = 'bm.reloadedAt';
 let updatePending = false;
 let reloading = false;
 let requestUpdateCheck = null;
@@ -3483,21 +3482,14 @@ function showUpdateReady() {
 
 function takeUpdate(manual = false) {
     if ((!updatePending && !manual) || reloading) return;
-    /* Automatischer Reload nur, wenn gerade keine Musik läuft */
-    if (!manual && !audio.paused) {
+    /* Kein automatischer location.reload() mitten beim Start oder in der Sitzung
+       (verhindert jedes Update-Reload-Flackern; der neue Cache greift beim nächsten Öffnen
+       automatisch oder sofort per Tipp auf die dezente Update-Pille). */
+    if (!manual) {
         showUpdateReady();
         return;
     }
     reloading = true;
-    const last = Number(sessionStorage.getItem(RELOAD_FLAG) || 0);
-    if (!manual && Date.now() - last < 15000) {
-        reloading = false;
-        return;
-    }
-    try {
-        sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
-        if (!manual) sessionStorage.setItem('bm.silentReload', '1');
-    } catch (err) { /* noop */ }
     flushState();
     location.reload();
 }
@@ -3601,199 +3593,21 @@ function ensureStylesReady(forceNow = false) {
     }
     sheetEl.addEventListener('load', activate, { once: true });
     sheetEl.addEventListener('error', activate, { once: true });
-    window.setTimeout(activate, 180);
+    window.setTimeout(activate, 160);
 }
 
 function runBootIntro() {
-    window.__bmBootManaged = true;
+    /* Die Retina-Canvas-Animation läuft bereits unterbrechungsfrei im Inline-Loop
+       von index.html (ohne Canvas-Resize und ohne zweiten Loop-Neustart).
+       Hier schalten wir nur das Haupt-Stylesheet im Hintergrund scharf und melden App-Bereitschaft. */
     ensureStylesReady(false);
+    window.__bmAppReady = true;
     const root = document.documentElement;
     const intro = $('#bootIntro');
     if (!intro || !root.classList.contains('is-booting')) {
         ensureStylesReady(true);
         root.classList.remove('is-booting');
         if (intro) intro.remove();
-        return;
-    }
-
-    const canvas = $('#bootCanvas');
-    const progressEl = $('#bootProgress');
-    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 2));
-    let ctx = null;
-    if (canvas && typeof canvas.getContext === 'function') {
-        canvas.width = Math.round(48 * dpr);
-        canvas.height = Math.round(48 * dpr);
-        ctx = canvas.getContext('2d');
-    }
-
-    const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
-    const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
-    const easeOutBack = (x) => {
-        const c1 = 1.70158;
-        const c3 = c1 + 1;
-        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
-    };
-
-    const drawOrbit = (rotDeg, startRad, progress, strokeColor, sparkAlpha) => {
-        if (!ctx || progress <= 0.001) return;
-        const cx = 24;
-        const cy = 24;
-        const rx = 19.2;
-        const ry = 10.6;
-        const rot = (rotDeg * Math.PI) / 180;
-        const endRad = startRad + Math.PI * 2 * progress;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.ellipse(cx, cy, rx, ry, rot, startRad, endRad);
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = 1.85;
-        ctx.lineCap = 'round';
-        ctx.stroke();
-
-        if (progress > 0.02 && progress < 0.985 && sparkAlpha > 0) {
-            const lx = rx * Math.cos(endRad);
-            const ly = ry * Math.sin(endRad);
-            const px = cx + lx * Math.cos(rot) - ly * Math.sin(rot);
-            const py = cy + lx * Math.sin(rot) + ly * Math.cos(rot);
-
-            const glow = ctx.createRadialGradient(px, py, 0, px, py, 4.8);
-            glow.addColorStop(0, `rgba(255, 224, 178, ${0.85 * sparkAlpha})`);
-            glow.addColorStop(0.45, `rgba(255, 180, 92, ${0.42 * sparkAlpha})`);
-            glow.addColorStop(1, 'rgba(255, 180, 92, 0)');
-            ctx.fillStyle = glow;
-            ctx.beginPath();
-            ctx.arc(px, py, 4.8, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.restore();
-    };
-
-    const renderFrame = (p) => {
-        if (progressEl) {
-            const bar = easeOutCubic(clamp01(p / 0.92));
-            progressEl.style.webkitTransform = `scaleX(${bar.toFixed(3)})`;
-            progressEl.style.transform = `scaleX(${bar.toFixed(3)})`;
-        }
-        if (!ctx) return;
-
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.clearRect(0, 0, 48, 48);
-
-        /* Dezente Grund-Spuren, damit das Emblem bereits ab Frame 0 Tiefe hat */
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = 'rgba(255, 180, 92, 0.11)';
-        ctx.beginPath();
-        ctx.ellipse(24, 24, 19.2, 10.6, (-28 * Math.PI) / 180, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.ellipse(24, 24, 19.2, 10.6, (28 * Math.PI) / 180, 0, Math.PI * 2);
-        ctx.stroke();
-
-        const pA = easeOutCubic(clamp01(p / 0.84));
-        const pB = easeOutCubic(clamp01((p - 0.1) / 0.84));
-        drawOrbit(-28, -Math.PI * 0.55, pA, '#ffb45c', 1);
-        drawOrbit(28, Math.PI * 0.45, pB, 'rgba(255, 180, 92, 0.62)', 0.85);
-
-        const coreP = clamp01((p - 0.24) / 0.56);
-        if (coreP > 0) {
-            const scale = Math.max(0, easeOutBack(coreP));
-            const halo = ctx.createRadialGradient(24, 24, 0, 24, 24, 9.5 * Math.min(1.15, scale));
-            halo.addColorStop(0, `rgba(255, 186, 104, ${0.34 * coreP})`);
-            halo.addColorStop(1, 'rgba(255, 186, 104, 0)');
-            ctx.fillStyle = halo;
-            ctx.beginPath();
-            ctx.arc(24, 24, 9.5, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#ffb45c';
-            ctx.beginPath();
-            ctx.arc(24, 24, 3.4 * scale, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.restore();
-    };
-
-    /* Initialen Frame 0 sofort zeichnen */
-    renderFrame(0.02);
-
-    let revealed = false;
-    let rafId = 0;
-    let startedAt = 0;
-    const DRAW_MS = 900;
-    const HOLD_MS = 210;
-
-    const onEarlySkip = () => {
-        if (!startedAt || Date.now() - startedAt < 500) return;
-        reveal();
-    };
-
-    const reveal = () => {
-        if (revealed) return;
-        revealed = true;
-        if (rafId) cancelAnimationFrame(rafId);
-        ensureStylesReady(true);
-        renderFrame(1);
-        window.removeEventListener('pointerdown', onEarlySkip);
-        window.removeEventListener('keydown', onEarlySkip);
-        intro.classList.add('is-leaving', 'is-passthrough');
-        window.setTimeout(() => {
-            intro.remove();
-            root.classList.remove('is-booting');
-        }, 410);
-    };
-
-    const beginLoop = () => {
-        startedAt = Date.now();
-        const t0 = performance.now();
-        window.addEventListener('pointerdown', onEarlySkip, { passive: true });
-        window.addEventListener('keydown', onEarlySkip);
-
-        const step = (now) => {
-            if (revealed) return;
-            const elapsed = Math.max(0, now - t0);
-            const p = clamp01(elapsed / DRAW_MS);
-            renderFrame(p);
-            if (elapsed >= DRAW_MS * 0.78) {
-                intro.classList.add('is-passthrough');
-            }
-            if (elapsed < DRAW_MS + HOLD_MS) {
-                rafId = requestAnimationFrame(step);
-            } else {
-                reveal();
-            }
-        };
-        rafId = requestAnimationFrame(step);
-    };
-
-    const startWhenVisible = () => {
-        const standalone = !!(window.navigator && window.navigator.standalone);
-        const launchSettleMs = standalone ? 150 : 0;
-        const launch = () => {
-            if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(() => requestAnimationFrame(beginLoop));
-            } else {
-                beginLoop();
-            }
-        };
-        if (launchSettleMs > 0) {
-            window.setTimeout(launch, launchSettleMs);
-        } else {
-            launch();
-        }
-    };
-
-    if (document.visibilityState === 'hidden') {
-        const onVis = () => {
-            if (document.visibilityState !== 'hidden') {
-                document.removeEventListener('visibilitychange', onVis);
-                startWhenVisible();
-            }
-        };
-        document.addEventListener('visibilitychange', onVis);
-    } else {
-        startWhenVisible();
     }
 }
 

@@ -183,42 +183,6 @@ input::selection {
         #0a0908;
 }
 
-/* ---------- Studio-Startanimation (iOS-WebKit-sicher, GPU-kompositiert) ----------
-   Basis-Styles liegen kritisch inline im <head>, damit auf dem iPhone bereits Frame 0
-   dunkel (#0a0908) rendert und die Pfad-Zeichnung garantiert sichtbar abläuft.
-   .app bleibt dahinter mit opacity: 1 vorgerendert, sodass beim Ausblenden von #bootIntro
-   kein Layer-/Bild-Decode-Ruckler entsteht. */
-.boot-intro {
-    position: fixed;
-    inset: 0;
-    z-index: 400;
-    display: grid;
-    place-items: center;
-    padding: 24px;
-    background:
-        radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .13), rgba(255, 168, 76, .025) 48%, transparent 72%),
-        #0a0908;
-    opacity: 1;
-    visibility: visible;
-    transition: opacity .38s cubic-bezier(.22, 1, .36, 1), -webkit-transform .42s cubic-bezier(.22, 1, .36, 1), transform .42s cubic-bezier(.22, 1, .36, 1), visibility .42s;
-}
-
-html:not(.is-booting) .boot-intro:not(.is-leaving) {
-    display: none;
-}
-
-.boot-intro.is-passthrough {
-    pointer-events: none;
-}
-
-.boot-intro.is-leaving {
-    opacity: 0;
-    visibility: hidden;
-    -webkit-transform: scale(1.022);
-    transform: scale(1.022);
-    pointer-events: none;
-}
-
 /* ---------- Layout ---------- */
 .app {
     position: relative;

@@ -20,16 +20,19 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <style>
         :root, html, body { margin: 0; min-height: 100%; background-color: #0a0908 !important; color: #f4efe7; color-scheme: dark; }
-        html:not(.css-ready) .app, html:not(.css-ready) .backdrop, html:not(.css-ready) .player, html:not(.css-ready) .focus-mode { visibility: hidden; }
+        html.is-booting, html.is-booting body { overflow: hidden !important; height: 100%; }
+        html:not(.css-ready) > body > :not(#bootIntro):not(script) { display: none !important; }
         .boot-intro {
-            position: fixed; inset: 0; z-index: 400; display: grid; place-items: center; padding: 24px;
+            position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; z-index: 400;
+            display: grid; place-items: center; padding: 24px; box-sizing: border-box;
             background: radial-gradient(58% 48% at 50% 45%, rgba(255, 168, 76, .13), rgba(255, 168, 76, .025) 48%, transparent 72%), #0a0908;
             opacity: 1; visibility: visible;
+            -webkit-backface-visibility: hidden; backface-visibility: hidden;
             transition: opacity .38s cubic-bezier(.22, 1, .36, 1), -webkit-transform .42s cubic-bezier(.22, 1, .36, 1), transform .42s cubic-bezier(.22, 1, .36, 1), visibility .42s;
         }
         html:not(.is-booting) .boot-intro:not(.is-leaving) { display: none; }
         .boot-intro.is-passthrough { pointer-events: none; }
-        .boot-intro.is-leaving { opacity: 0; visibility: hidden; -webkit-transform: scale(1.022); transform: scale(1.022); pointer-events: none; }
+        .boot-intro.is-leaving { opacity: 0; visibility: hidden; -webkit-transform: scale(1.02); transform: scale(1.02); pointer-events: none; }
         .boot-stage { display: flex; flex-direction: column; align-items: center; gap: 16px; text-align: center; -webkit-user-select: none; user-select: none; }
         .boot-mark {
             position: relative; display: grid; place-items: center; width: 74px; height: 74px; border-radius: 22px;
@@ -38,15 +41,15 @@
             box-shadow: 0 22px 48px -18px rgba(0, 0, 0, .88), inset 0 1px 0 rgba(255, 255, 255, .1);
         }
         .boot-mark canvas { width: 48px; height: 48px; display: block; }
-        .boot-copy { display: flex; flex-direction: column; align-items: center; gap: 3px; opacity: .88; font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif; }
+        .boot-copy { display: flex; flex-direction: column; align-items: center; gap: 3px; opacity: .9; font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
         .boot-title { font-size: 11.5px; font-weight: 600; letter-spacing: .24em; text-transform: uppercase; color: #f4efe7; padding-left: .24em; }
-        .boot-sub { font-family: "Instrument Serif", "Iowan Old Style", Georgia, serif; font-style: italic; font-size: 18px; line-height: 1.15; color: #ffb45c; }
+        .boot-sub { font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif; font-style: italic; font-size: 18px; line-height: 1.15; color: #ffb45c; }
         .boot-line { width: 80px; height: 1.5px; border-radius: 999px; background: rgba(255, 246, 235, .1); overflow: hidden; }
         .boot-line span { display: block; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, transparent, #ffb45c, #ffd9a8, #ffb45c, transparent); -webkit-transform: scaleX(0); transform: scaleX(0); transform-origin: left center; }
     </style>
-    <link rel="preload" href="styles.css?v=11" as="style">
-    <link id="mainStyles" rel="stylesheet" href="styles.css?v=11" media="print" onload="this.media='all';document.documentElement.classList.add('css-ready')">
-    <noscript><link rel="stylesheet" href="styles.css?v=11"></noscript>
+    <link rel="preload" href="styles.css?v=12" as="style">
+    <link id="mainStyles" rel="stylesheet" href="styles.css?v=12" media="print" onload="this.media='all';document.documentElement.classList.add('css-ready')">
+    <noscript><link rel="stylesheet" href="styles.css?v=12"></noscript>
     <link rel="icon" href="assets/icons/favicon.ico">
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
     <!-- Dunkle iOS-Startbilder (#0a0908) gegen weißen System-Splash bei Home-Screen-Web-Apps -->
@@ -69,25 +72,16 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preconnect" href="https://www.dropbox.com" crossorigin>
     <link rel="preconnect" href="https://dl.dropboxusercontent.com" crossorigin>
-    <link
+    <link id="googleFonts"
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap"
-        rel="stylesheet" media="print" onload="this.media='all'">
+        rel="stylesheet" media="print" onload="if(!document.documentElement.classList.contains('is-booting'))this.media='all';else this.dataset.loaded='1'">
     <noscript>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
     </noscript>
-    <script>
-        try {
-            if (sessionStorage.getItem('bm.silentReload') === '1') {
-                sessionStorage.removeItem('bm.silentReload');
-                document.documentElement.classList.remove('is-booting');
-            }
-        } catch (e) {}
-    </script>
 </head>
 
 <body style="background-color:#0a0908">
-    <!-- Retina-Canvas Studio-Startanimation: 0 render-blockierende Stylesheets im <head>,
-         daher committet iOS WebKit Frame 0 sofort (~5 ms) dunkel ohne weißen Pre-Paint-Flash -->
+    <!-- Durchgehende Einzel-Loop-Startanimation ohne Canvas-Resize, ohne Font-Swap und ohne CSS-Übergabe-Flackern -->
     <div class="boot-intro" id="bootIntro" aria-hidden="true">
         <div class="boot-stage">
             <div class="boot-mark">
@@ -102,27 +96,149 @@
     </div>
     <script>
         (function () {
-            var c = document.getElementById('bootCanvas');
-            if (c && c.getContext) {
-                var d = Math.min(3, Math.max(1, window.devicePixelRatio || 2));
-                c.width = Math.round(48 * d); c.height = Math.round(48 * d);
-                var g = c.getContext('2d');
-                if (g) {
-                    g.setTransform(d, 0, 0, d, 0, 0);
-                    g.lineWidth = 1.4; g.strokeStyle = 'rgba(255,180,92,.13)';
-                    g.beginPath(); g.ellipse(24, 24, 19.2, 10.6, -28 * Math.PI / 180, 0, Math.PI * 2); g.stroke();
-                    g.beginPath(); g.ellipse(24, 24, 19.2, 10.6, 28 * Math.PI / 180, 0, Math.PI * 2); g.stroke();
+            var root = document.documentElement;
+            var intro = document.getElementById('bootIntro');
+            var canvas = document.getElementById('bootCanvas');
+            var barEl = document.getElementById('bootProgress');
+            if (!intro) return;
+
+            var ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
+            var clamp = function (v) { return v < 0 ? 0 : v > 1 ? 1 : v; };
+            var easeCubic = function (x) { return 1 - Math.pow(1 - x, 3); };
+            var easeBack = function (x) { var c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+
+            function drawOrbit(rotDeg, startRad, prog, color, sparkA) {
+                if (!ctx || prog <= 0.001) return;
+                var rot = rotDeg * Math.PI / 180;
+                var endRad = startRad + Math.PI * 2 * prog;
+                ctx.save();
+                ctx.beginPath();
+                ctx.ellipse(24, 24, 19.2, 10.6, rot, startRad, endRad);
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 1.85;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+                if (prog > 0.02 && prog < 0.985 && sparkA > 0) {
+                    var lx = 19.2 * Math.cos(endRad), ly = 10.6 * Math.sin(endRad);
+                    var px = 24 + lx * Math.cos(rot) - ly * Math.sin(rot);
+                    var py = 24 + lx * Math.sin(rot) + ly * Math.cos(rot);
+                    var g = ctx.createRadialGradient(px, py, 0, px, py, 4.8);
+                    g.addColorStop(0, 'rgba(255,224,178,' + (0.85 * sparkA) + ')');
+                    g.addColorStop(0.45, 'rgba(255,180,92,' + (0.42 * sparkA) + ')');
+                    g.addColorStop(1, 'rgba(255,180,92,0)');
+                    ctx.fillStyle = g;
+                    ctx.beginPath();
+                    ctx.arc(px, py, 4.8, 0, Math.PI * 2);
+                    ctx.fill();
                 }
+                ctx.restore();
             }
-            setTimeout(function () {
-                var r = document.documentElement, s = document.getElementById('mainStyles'), b = document.getElementById('bootIntro');
-                if (s && s.media !== 'all') s.media = 'all';
-                r.classList.add('css-ready');
-                if (b && !window.__bmBootManaged) {
-                    b.classList.add('is-leaving');
-                    setTimeout(function () { b.remove(); r.classList.remove('is-booting'); }, 450);
+
+            function render(p) {
+                if (barEl) {
+                    var b = easeCubic(clamp(p / 0.92));
+                    barEl.style.webkitTransform = 'scaleX(' + b.toFixed(3) + ')';
+                    barEl.style.transform = 'scaleX(' + b.toFixed(3) + ')';
                 }
-            }, 3000);
+                if (!ctx) return;
+                ctx.save();
+                ctx.setTransform(3, 0, 0, 3, 0, 0);
+                ctx.clearRect(0, 0, 48, 48);
+                ctx.lineWidth = 1.4;
+                ctx.strokeStyle = 'rgba(255,180,92,0.12)';
+                ctx.beginPath(); ctx.ellipse(24, 24, 19.2, 10.6, -28 * Math.PI / 180, 0, Math.PI * 2); ctx.stroke();
+                ctx.beginPath(); ctx.ellipse(24, 24, 19.2, 10.6, 28 * Math.PI / 180, 0, Math.PI * 2); ctx.stroke();
+
+                drawOrbit(-28, -Math.PI * 0.55, easeCubic(clamp(p / 0.84)), '#ffb45c', 1);
+                drawOrbit(28, Math.PI * 0.45, easeCubic(clamp((p - 0.1) / 0.84)), 'rgba(255,180,92,0.62)', 0.85);
+
+                var cp = clamp((p - 0.24) / 0.56);
+                if (cp > 0) {
+                    var sc = Math.max(0, easeBack(cp));
+                    var halo = ctx.createRadialGradient(24, 24, 0, 24, 24, 9.5);
+                    halo.addColorStop(0, 'rgba(255,186,104,' + (0.34 * cp) + ')');
+                    halo.addColorStop(1, 'rgba(255,186,104,0)');
+                    ctx.fillStyle = halo;
+                    ctx.beginPath(); ctx.arc(24, 24, 9.5, 0, Math.PI * 2); ctx.fill();
+                    ctx.fillStyle = '#ffb45c';
+                    ctx.beginPath(); ctx.arc(24, 24, 3.4 * sc, 0, Math.PI * 2); ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            /* Frame 0 sofort synchron beim HTML-Parsen zeichnen (keine Reallokation später!) */
+            render(0);
+
+            var done = false, raf = 0, startedAt = 0;
+            var DRAW_MS = 900, HOLD_MS = 200;
+
+            function finish() {
+                if (done) return;
+                done = true;
+                if (raf) cancelAnimationFrame(raf);
+                render(1);
+                window.removeEventListener('pointerdown', onSkip);
+                window.removeEventListener('keydown', onSkip);
+                var ms = document.getElementById('mainStyles');
+                if (ms && ms.media !== 'all') ms.media = 'all';
+                root.classList.add('css-ready');
+                var gf = document.getElementById('googleFonts');
+                if (gf && (gf.dataset.loaded === '1' || gf.sheet)) gf.media = 'all';
+                else if (gf) gf.onload = function () { this.media = 'all'; };
+                intro.classList.add('is-leaving', 'is-passthrough');
+                setTimeout(function () {
+                    intro.remove();
+                    root.classList.remove('is-booting');
+                }, 400);
+            }
+
+            function onSkip() {
+                if (!startedAt || Date.now() - startedAt < 500 || !window.__bmAppReady) return;
+                finish();
+            }
+
+            function startLoop() {
+                startedAt = Date.now();
+                var t0 = (window.performance && performance.now) ? performance.now() : Date.now();
+                window.addEventListener('pointerdown', onSkip, { passive: true });
+                window.addEventListener('keydown', onSkip);
+                function tick(now) {
+                    if (done) return;
+                    var ts = typeof now === 'number' ? now : Date.now();
+                    var el = Math.max(0, ts - t0);
+                    render(clamp(el / DRAW_MS));
+                    if (el >= DRAW_MS * 0.8 && window.__bmAppReady) intro.classList.add('is-passthrough');
+                    if (el < DRAW_MS + HOLD_MS || (!window.__bmAppReady && el < 2400)) {
+                        raf = requestAnimationFrame(tick);
+                    } else {
+                        finish();
+                    }
+                }
+                raf = requestAnimationFrame(tick);
+            }
+
+            function beginWhenVisible() {
+                var settle = (window.navigator && window.navigator.standalone) ? 120 : 0;
+                var go = function () {
+                    if (typeof requestAnimationFrame === 'function') {
+                        requestAnimationFrame(startLoop);
+                    } else {
+                        startLoop();
+                    }
+                };
+                if (settle) setTimeout(go, settle); else go();
+            }
+
+            if (document.visibilityState === 'hidden') {
+                document.addEventListener('visibilitychange', function onVis() {
+                    if (document.visibilityState !== 'hidden') {
+                        document.removeEventListener('visibilitychange', onVis);
+                        beginWhenVisible();
+                    }
+                });
+            } else {
+                beginWhenVisible();
+            }
         })();
     </script>
 
@@ -416,7 +532,7 @@
         <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4.5v10M7.5 10.5 12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     </svg>
 
-    <script src="script.js?v=11" defer></script>
+    <script src="script.js?v=12" defer></script>
 </body>
 
 </html>
