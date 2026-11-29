@@ -3455,7 +3455,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.6';
+const APP_VERSION = '2026.11.29.7';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 const RELOAD_FLAG = 'bm.reloadedAt';
 let updatePending = false;
@@ -3588,11 +3588,29 @@ function setupUpdater() {
 /* --------------------------------------------------------------------------
    17 · Start-Choreografie & Init
    -------------------------------------------------------------------------- */
+function ensureStylesReady(forceNow = false) {
+    const root = document.documentElement;
+    const sheetEl = document.getElementById('mainStyles');
+    const activate = () => {
+        if (sheetEl && sheetEl.media !== 'all') sheetEl.media = 'all';
+        root.classList.add('css-ready');
+    };
+    if (!sheetEl || forceNow || sheetEl.media === 'all' || sheetEl.sheet) {
+        activate();
+        return;
+    }
+    sheetEl.addEventListener('load', activate, { once: true });
+    sheetEl.addEventListener('error', activate, { once: true });
+    window.setTimeout(activate, 180);
+}
+
 function runBootIntro() {
     window.__bmBootManaged = true;
+    ensureStylesReady(false);
     const root = document.documentElement;
     const intro = $('#bootIntro');
     if (!intro || !root.classList.contains('is-booting')) {
+        ensureStylesReady(true);
         root.classList.remove('is-booting');
         if (intro) intro.remove();
         return;
@@ -3715,6 +3733,7 @@ function runBootIntro() {
         if (revealed) return;
         revealed = true;
         if (rafId) cancelAnimationFrame(rafId);
+        ensureStylesReady(true);
         renderFrame(1);
         window.removeEventListener('pointerdown', onEarlySkip);
         window.removeEventListener('keydown', onEarlySkip);

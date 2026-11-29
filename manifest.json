@@ -39,6 +39,6 @@
         "music",
         "lifestyle"
     ],
-    "start_url": "./index.html",
+    "start_url": "./",
     "scope": "./"
 }
