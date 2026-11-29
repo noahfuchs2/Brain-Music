@@ -91,8 +91,14 @@ Ein Titelklick startet in derselben Geste einen sehr leisen Platzhalterklang
   Scrollt der Inhalt nicht in die Höhe, scrollt nur der Inhalt selbst — nie die Seite darunter.
 - **Kopf- und Fußzeile** halten Abstand zu Statusleiste und Home-Indikator.
 - **Reiterwechsel** sind auf sofort getrimmt: 160-ms-Einblendung statt 500 ms,
-  `content-visibility` für lange Listen, vorgeladene Icons und Bilder, die erst nach
-  dem ersten Frame angefordert werden.
+  `content-visibility` für lange Listen und vorgeladene Inline-Icons.
+- **Cover-Bilder** werden im HTML vorgeladen (sechs Dateien, zusammen ~11 KB) und
+  ohne `loading="lazy"` gesetzt. Auf iOS wartet `lazy` sonst bis zum Scrollen,
+  was wie ein leerer Kasten wirkt.
+- **Track-Dauern** werden höchstens einmal pro Sitzung ermittelt, mit maximal sechs
+  Anfragen und erst nach dem ersten Nutzerkontakt. Früher feuerte jeder
+  Reiterwechsel bis zu 14 versteckte Audio-Requests gegen Dropbox — das war die
+  Hauptursache für Trägheit und ausbleibende Bilder.
 - **Hinweise** erscheinen nur noch für Fehler, Offline und Updates. Bestätigungen wie
   „Sammlung erstellt“ oder „Mix gestartet“ entfallen — das sieht man direkt in der App.
 
@@ -108,6 +114,11 @@ Die App aktualisiert sich selbst — ohne Löschen, ohne Neuinstallation, ohne D
   Reload-Schleifen, und eine erste Installation löst nie einen Reload aus.
 - **Nie mitten in der Musik:** Läuft gerade ein Track, wartet das Update auf die Pause und
   zeigt das mit einem Hinweis an.
+- **Greift auch bei laufender Musik:** Der Neustart wartet nicht auf eine Pause. Wer die
+  App nur im Hintergrund schließt, bekäme sonst nie ein Update. Der Zustand wird vorher
+  gesichert, der Neustart dauert wenige Zehntelsekunden.
+- **`updateViaCache: 'none'`:** Der Browser prüft die Service-Worker-Datei immer am Server
+  statt im HTTP-Cache — sonst bliebe ein Deployment unbemerkt.
 - **Timer übersteht das Update:** Fokus-Sessions werden mit Endzeitpunkt gespeichert. Nach
   dem Reload (oder nach dem Wegwischen der App) läuft die Session weiter — inklusive der
   Zeit, die die App geschlossen war.

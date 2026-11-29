@@ -19,9 +19,16 @@
     <link rel="manifest" href="manifest.json">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="preload" href="assets/covers/deep-work.jpg" as="image"
-        imagesrcset="assets/covers/thumbs/deep-work-200@2x.jpg 200w, assets/covers/deep-work.jpg 900w"
-        imagesizes="(max-width: 760px) 40vw, 260px">
+    <!-- Die sechs Cover-Thumbnails sind zusammen ~11 KB und werden sofort
+         gebraucht (Startseite und jede Liste zeigen sie). Vorladen verhindert
+         die leeren Kacheln beim ersten Aufbau. -->
+    <link rel="preload" href="assets/covers/thumbs/deep-work-96.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/lofi-sessions-96.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/ambient-space-96.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/night-drive-96.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/creative-flow-96.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/coding-focus-96.jpg" as="image">
+    <link rel="preload" href="assets/covers/thumbs/deep-work-200@2x.jpg" as="image">
     <link
         href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap"
         rel="stylesheet">

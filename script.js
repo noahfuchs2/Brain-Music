@@ -157,24 +157,6 @@ const icon = (name, cls = 'ic') => `<svg class="${cls}" aria-hidden="true"><use 
 /* In der Track-Liste (bis zu 79 Zeilen) kosten <use>-Verweise beim Parsen
    spürbar Zeit. Hier stehen deshalb direkte Pfade — dieselben Formen wie im
    Sprite, nur ohne Indirektion. */
-/* Listenbilder werden erst nach dem ersten Frame angefordert. Der
-   Reiterwechsel selbst bleibt so frei von Netzwerk- und Dekodierarbeit. */
-function revealSoon(root) {
-    if (!root) return;
-    const imgs = [...root.querySelectorAll('img[data-src]')];
-    if (!imgs.length) return;
-    const apply = () => imgs.forEach((img) => {
-        const src = img.dataset.src;
-        const srcset = img.dataset.srcset;
-        if (src) img.src = src;
-        if (srcset) img.srcset = srcset;
-        delete img.dataset.src;
-        delete img.dataset.srcset;
-    });
-    if ('requestAnimationFrame' in window) requestAnimationFrame(() => requestAnimationFrame(apply));
-    else setTimeout(apply, 32);
-}
-
 const ICONS = {
     play: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg>',
     pause: '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor"/></svg>',
@@ -1505,9 +1487,12 @@ function registerContext(ctx) {
     return key;
 }
 
-const THUMB_ATTRS = 'loading="lazy" decoding="async" fetchpriority="low"';
+/* Kein loading="lazy" auf 1,7-KB-Thumbnails: iOS wartet damit bis zum
+   Scrollen, was wie ein leerer Kasten wirkt. decoded werden sie ohnehin
+   asynchron, und die sechs Dateien sind im HTML vorgeladen. */
+const THUMB_ATTRS = 'decoding="async"';
 
-const coverImg = (src, { small = true, lazy = true, sizes, defer = false } = {}) => {
+const coverImg = (src, { small = true, lazy = true, sizes } = {}) => {
     const loading = lazy ? ' loading="lazy"' : '';
     if (!small) {
         return `<img src="${esc(src)}" alt=""${loading} decoding="async" onerror="this.onerror=null;this.src='${esc(src)}'">`;
@@ -1515,11 +1500,9 @@ const coverImg = (src, { small = true, lazy = true, sizes, defer = false } = {})
     const one = thumbFor(src, 96);
     const two = thumbFor(src, 200);
     const width = sizes || '52px';
-    /* defer: Adresse erst ablegen, gesetzt wird sie in revealSoon(). */
-    const attrs = defer
-        ? `data-src="${esc(one)}" data-srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}"`
-        : `src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}"`;
-    return `<img ${attrs} alt="" ${THUMB_ATTRS} onerror="this.onerror=null;this.src='${esc(src)}'">`;
+    /* Die 96-px-Dateien sind ~1,7 KB und werden im HTML vorgeladen. Sie
+       direkt zu setzen ist schneller als jedes Nachladen von JS aus. */
+    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt="" ${THUMB_ATTRS} onerror="this.onerror=null;this.src='${esc(src)}'">`;
 };
 
 function playlistCover(pl) {
@@ -1546,7 +1529,7 @@ function trackRowHTML(track, index, ctxKey) {
                 <span class="num">${pad(index + 1)}</span>
                 <span class="track-play" data-mode="${isCurrent ? 'pause' : 'play'}">${isCurrent ? ICONS.pause : ICONS.play}</span>
             </button>
-            <span class="track-art">${coverImg(track.cover, { defer: true })}</span>
+            <span class="track-art">${coverImg(track.cover)}</span>
             <span class="track-info">
                 <span class="track-title">${esc(track.name)}</span>
                 <span class="track-sub">${esc(track.genre)}${track.bpm ? `<span class="sep"></span>${track.bpm} BPM` : ''}</span>
@@ -1908,7 +1891,6 @@ function renderLibraryList() {
             <button class="btn btn-ghost" data-action="reset-library" style="margin-top:12px">Filter zurücksetzen</button>
         </div>`;
     }
-    revealSoon(listEl);
     syncPlayer();
 }
 
@@ -2135,9 +2117,6 @@ function renderRoute(keepPosition = false) {
     updateNav();
     syncPlayer();
     updateStatsSurfaces();
-    if (route.name === 'home' || route.name === 'library') {
-        setTimeout(probeVisibleDurations, 900);
-    }
     if (!keepPosition) window.scrollTo(0, 0);
     else if (!changed) window.scrollTo(0, scrollY);
     return changed;
@@ -2923,7 +2902,11 @@ function closeFocusMode() {
    16 · Metadaten-Sonde
    Lädt Dauer-Infos im Hintergrund (nur wenige parallel, nur wenn online).
    -------------------------------------------------------------------------- */
-const probe = { queue: [], active: 0, max: 2, seen: new Set() };
+/* Dauer-Ermittlung: läuft höchstens einmal pro Sitzung und höchstens mit
+   zwei Anfragen gleichzeitig. Vorher feuerte jeder Reiterwechsel bis zu
+   14 versteckte Audio-Requests gegen Dropbox — das blockierte Bilder und
+   ließ die App träge wirken. */
+const probe = { queue: [], active: 0, max: 1, seen: new Set(), booted: false };
 
 function queueDurationProbe(ids) {
     if (!navigator.onLine) return;
@@ -2936,12 +2919,15 @@ function queueDurationProbe(ids) {
     pumpDurationProbe();
 }
 
-/* Nur die tatsächlich sichtbaren Titel bekommen eine Dauer-Probe. */
+/* Nur die tatsächlich sichtbaren Titel bekommen eine Dauer-Probe —
+   begrenzt, damit Musikdaten nie mit den Covern um Bandbreite streiten. */
 function probeVisibleDurations() {
+    if (probe.booted) return;
+    probe.booted = true;
     const ids = [];
     $$('#view [data-track-row]').forEach((row) => {
         const id = Number(row.dataset.trackRow);
-        if (id && ids.length < 14) ids.push(id);
+        if (id && ids.length < 6) ids.push(id);
     });
     queueDurationProbe(ids);
 }
@@ -3045,8 +3031,6 @@ function init() {
     });
     window.addEventListener('online', () => {
         updateConnection();
-        probe.seen.clear();
-        setTimeout(probeVisibleDurations, 600);
     });
     window.addEventListener('offline', () => {
         updateConnection();
@@ -3068,13 +3052,15 @@ function init() {
     syncLikeButtons();
     updateConnection();
 
-    /* Dauer-Metadaten im Hintergrund nachladen, ohne die erste Darstellung zu blockieren */
+    /* Dauer-Metadaten erst nach dem ersten Nutzerkontakt (oder nach 12 s
+       Leerlauf). Direkt nach dem Start konkurriert sonst jeder Request mit
+       den Covern um dieselbe Leitung. */
     const scheduleProbe = () => {
-        if ('requestIdleCallback' in window) {
-            requestIdleCallback(() => probeVisibleDurations(), { timeout: 6000 });
-        } else {
-            setTimeout(probeVisibleDurations, 1800);
-        }
+        const start = () => probeVisibleDurations();
+        ['pointerdown', 'keydown', 'touchstart'].forEach((evt) => {
+            window.addEventListener(evt, start, { once: true, passive: true });
+        });
+        setTimeout(start, 12000);
     };
     scheduleProbe();
 
@@ -3103,7 +3089,7 @@ function init() {
    Läuft gerade Musik, wird der Reload verschoben, bis sie pausiert: ein
    Update soll niemals mitten in einen Track grätschen.
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29';
+const APP_VERSION = '2026.11.29.2';
 
 function paintVersionLabel() {
     const label = $('#updateLabel');
@@ -3145,14 +3131,19 @@ function flushState() {
     } catch (err) { /* Speicher voll — was geschrieben ist, bleibt geschrieben */ }
 }
 
+/* Nimmt ein bereitliegendes Update an.
+   Bewusst ohne Rücksicht auf laufende Musik: Wer die App nachts schließt,
+   bekommt sonst nie ein Update, weil der Reload auf eine Pause wartet, die
+   nie kommt. Der Zustand (inklusive Timer) ist gesichert, der Neustart
+   dauert wenige Zehntelsekunden. */
 function takeUpdate() {
-    if (!updatePending) return;
-    /* Nicht mitten in laufende Musik neu laden. */
-    if (!audio.paused && currentTrack()) return;
-    if (reloading) return;
+    if (!updatePending || reloading) return;
     reloading = true;
     const last = Number(sessionStorage.getItem(RELOAD_FLAG) || 0);
-    if (Date.now() - last < 15000) return;  /* Schleifenschutz */
+    if (Date.now() - last < 15000) {  /* Schleifenschutz */
+        reloading = false;
+        return;
+    }
     sessionStorage.setItem(RELOAD_FLAG, String(Date.now()));
     flushState();
     location.reload();
@@ -3177,7 +3168,7 @@ function setupUpdater() {
 
     const requestUpdate = () => {
         if (!hadController) return;
-        if (!updatePending) toast('Neue Version wird nach der Wiedergabe geladen', 'i-download');
+        if (!updatePending) toast('Neue Version wird geladen …', 'i-download');
         updatePending = true;
         paintUpdateLabel();
         takeUpdate();
@@ -3191,7 +3182,7 @@ function setupUpdater() {
             return;
         }
         if (!registration) {
-            try { registration = await sw.register('sw.js'); } catch (err) { /* egal */ }
+            try { registration = await sw.register('sw.js', { updateViaCache: 'none' }); } catch (err) { /* egal */ }
         }
         checking = false;
         await check();
@@ -3225,21 +3216,23 @@ function setupUpdater() {
 
     sw.addEventListener('controllerchange', requestUpdate);
 
-    /* Ein Update wartet auf das Ende der Wiedergabe. */
-    audio.addEventListener('pause', () => {
-        if (updatePending) window.setTimeout(takeUpdate, 400);
-    });
-
     const boot = async () => {
         try {
-            registration = await sw.register('sw.js');
+            registration = await sw.register('sw.js', { updateViaCache: 'none' });
             watch(registration.installing || registration.waiting);
             if (registration.waiting) requestUpdate();
 
             window.setInterval(check, UPDATE_CHECK_MS);
 
+            /* Beim Zurückkehren aus dem Hintergrund sofort prüfen. Auf dem
+               Homescreen passiert das nach jedem Entsperren — so wird ein
+               Update bemerkt, ohne dass man die App neu starten muss. */
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') check();
+                if (document.visibilityState !== 'visible') return;
+                check();
+                /* Zweite Chance nach kurzer Wartezeit: direkt nach dem
+                   Aufwachen ist das Netz manchmal noch nicht bereit. */
+                window.setTimeout(check, 3000);
             });
 
             window.addEventListener('online', check);
