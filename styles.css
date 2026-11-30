@@ -291,7 +291,6 @@ input,
 .mood-card,
 .collection-card,
 .queue-item,
-.ambient-tile,
 .mini {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
@@ -307,8 +306,7 @@ button,
 .preset,
 .mood-card,
 .collection-card,
-.track-row,
-.ambient-tile-head {
+.track-row {
     -webkit-user-select: none;
     user-select: none;
 }
@@ -749,12 +747,6 @@ body.is-buffering .status-dot {
 .section-head .hint {
     color: var(--text-3);
     font-size: 13px;
-}
-
-.section-head-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
 }
 
 .link-more {
@@ -1383,78 +1375,6 @@ body.is-buffering .status-dot {
 .mood-card.is-playing-ctx .mood-play {
     transform: none;
     opacity: 1;
-}
-
-/* ---------- Ambient Mixer ---------- */
-.ambient-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-}
-
-.ambient-tile {
-    position: relative;
-    padding: 18px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: linear-gradient(160deg, rgba(255, 255, 255, .048), rgba(255, 255, 255, .015));
-    transition: border-color .2s, background-color .2s;
-    overflow: hidden;
-}
-
-.ambient-tile.is-active {
-    border-color: rgba(255, 180, 92, .32);
-    background: linear-gradient(160deg, rgba(255, 180, 92, .11), rgba(255, 255, 255, .018));
-}
-
-.ambient-tile-head {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 16px;
-    cursor: pointer;
-}
-
-.ambient-icon {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    flex: none;
-    border-radius: 11px;
-    background: rgba(255, 255, 255, .055);
-    border: 1px solid var(--line);
-    color: var(--text-2);
-    transition: color .2s, background-color .2s;
-}
-
-.ambient-icon .ic {
-    width: 18px;
-    height: 18px;
-}
-
-.ambient-tile.is-active .ambient-icon {
-    color: var(--accent);
-    background: var(--accent-soft);
-    border-color: rgba(255, 180, 92, .24);
-}
-
-.ambient-label {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-}
-
-.ambient-label b {
-    font-size: 13.5px;
-    font-weight: 550;
-}
-
-.ambient-label span {
-    font-size: 11px;
-    color: var(--text-3);
-    font-variant-numeric: tabular-nums;
 }
 
 input[type="range"] {
@@ -3520,45 +3440,6 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     height: 15px;
 }
 
-.focus-ambient {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-    justify-content: center;
-}
-
-.focus-ambient .ambient-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 999px;
-    border: 1px solid var(--line);
-    background: rgba(255, 255, 255, .03);
-    color: var(--text-3);
-    font-size: 12px;
-    font-weight: 500;
-    transition: color .15s, border-color .15s, background-color .15s;
-}
-
-.focus-ambient .ambient-chip .ic {
-    width: 15px;
-    height: 15px;
-}
-
-.focus-ambient .ambient-chip:hover {
-    color: var(--text-2);
-    border-color: var(--line-strong);
-}
-
-.focus-ambient .ambient-chip.on {
-    color: var(--accent);
-    border-color: rgba(255, 180, 92, .32);
-    background: var(--accent-soft);
-}
-
 /* ---------- Modals & Popovers ---------- */
 .overlay {
     position: fixed;
@@ -4046,7 +3927,6 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
 
 @media (max-width: 1180px) {
     .mood-grid,
-    .ambient-grid,
     .stat-cards {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -4432,19 +4312,6 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
         height: 10px;
     }
 
-    .ambient-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-    }
-
-    .ambient-tile {
-        padding: 14px;
-    }
-
-    .ambient-tile-head {
-        margin-bottom: 12px;
-    }
-
     .collection-row {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
@@ -4735,10 +4602,6 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
 
     .focus-now {
         display: none;
-    }
-
-    .focus-ambient {
-        flex-basis: 100%;
     }
 }
 

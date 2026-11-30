@@ -1,7 +1,7 @@
 # Brain Music — Focus Studio
 
-Eine moderne Focus-Music-App: kuratierte Deep-Work-Sammlungen, ein präziser Fokus-Timer,
-ein Ambient-Mixer und ein Player, der sich wie ein ruhiges Musik-Studio anfühlt.
+Eine moderne Focus-Music-App: kuratierte Deep-Work-Sammlungen, ein präziser Fokus-Timer
+und ein Player, der sich wie ein ruhiges Musik-Studio anfühlt.
 
 Kein Build-Schritt, keine Abhängigkeiten — reines HTML, CSS und JavaScript.
 
@@ -21,14 +21,13 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 | Bereich | Details |
 | --- | --- |
 | **Fokus-Timer** | Presets (15/25/50 Min), Start/Pause/Reset, Ring-Fortschritt im Fokus-Modus, Tagesziel mit Serie |
-| **Fokus-Modus** | Vollbild-Timer mit ruhiger Atmosphäre, Direktsteuerung für Musik und Ambient-Chips |
+| **Fokus-Modus** | Vollbild-Timer mit ruhiger Atmosphäre und Direktsteuerung für die Musik |
 | **Sammlungen** | 6 kuratierte Stimmungen (Deep Work, Lo-Fi Sessions, Ambient Space, Night Drive, Creative Flow, Pulse) + dynamische Favoriten-Sammlung |
 | **Eigene Playlists** | Erstellen, umbenennen, Titel hinzufügen/entfernen, löschen — inkl. Migration alter Playlists |
 | **Bibliothek** | Echtzeit-Suche, Favoriten- und Genre-Filter, Sortierung nach A–Z / BPM / Beliebtheit |
 | **Player** | Vollbild-Player mit Queue, Shuffle, Repeat (alle/einer), Lautstärke, Seek, Media-Session-Steuerung |
-| **Ambient-Mixer** | Regen, Kamin, Café und Wellen — live synthetisiert über die Web-Audio-API, einzeln regelbar & auf Knopfdruck abschaltbar |
 | **Statistik** | Fokuszeit heute & Woche, Serie, Sessions, Ziel-Editor und direkt abspielbare Top-Titel |
-| **PWA** | Installierbar, Offline-Shell per Service Worker (`v17`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
+| **PWA** | Installierbar, Offline-Shell per Service Worker (`v18`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
 | **A11y** | Tastatursteuerung, ARIA-Rollen, Fokus-Ringe, `prefers-reduced-motion` |
 
 ## Tastatur
@@ -45,8 +44,8 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 ```
 index.html           App-Shell, persistente View-Container, Icon-Sprite, Player- & Fokus-Overlay
 styles.css           Konsolidiertes, GPU-schonendes Design-System (Tokens, Komponenten, Responsive, A11y)
-script.js            Daten, Playback-Engine, Timer, Ambient-Engine, gecachter Router & Views
-sw.js                Service Worker v17 (App-Shell & Cover gecacht, Audio bleibt im Netz)
+script.js            Daten, Playback-Engine, Timer, gecachter Router & Views
+sw.js                Service Worker v18 (App-Shell & Cover gecacht, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
 assets/covers/       Cover der kuratierten Sammlungen (900 × 900)
 assets/covers/thumbs/ Vorschaubilder für Listen & Karten (96 px, 200 px)
@@ -60,7 +59,7 @@ Alle Daten liegen lokal im Browser (`localStorage`):
 
 - `bm.playlists.v1` — eigene Sammlungen
 - `bm.likes.v1` — Favoriten
-- `bm.settings.v1` — Lautstärke, Preset, Ziel, Ambient-Pegel
+- `bm.settings.v1` — Lautstärke, Preset, Ziel
 - `bm.stats.v1` — Fokusminuten pro Tag, Sessions, Wiedergabezähler
 - `bm.durations.v1` — gelernte Track-Längen bereits abgespielter Titel
 - `bm.recent.v1` — zuletzt gehört
@@ -87,7 +86,7 @@ Start automatisch übernommen.
 
 ## Updates
 
-Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v17`) — ohne Datenverlust:
+Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v18`) — ohne Datenverlust:
 
 - **Netzwerk zuerst mit Timeout-Schutz:** Online lädt die App-Shell frisch vom Server; bei
   träger Verbindung greift nach 2,2 Sekunden sofort der lokale Cache.
@@ -114,4 +113,3 @@ Der Start läuft in drei nahtlosen Schritten, ohne weißen Blitz und ohne hartes
 
 - Die Audiodateien werden extern gestreamt; ohne Internet pausiert die Musik, der Timer läuft
   weiter und die App-Shell bleibt offline erreichbar.
-- Ambient-Sounds werden lokal per Web-Audio-API synthetisiert und benötigen keine Downloads.

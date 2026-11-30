@@ -100,13 +100,6 @@ const COVERS = {
     coding: 'assets/covers/coding-focus.jpg'
 };
 
-const AMBIENTS = [
-    { id: 'rain', label: 'Regen', desc: 'Sanfter Dauerregen', icon: 'i-rain' },
-    { id: 'fire', label: 'Kamin', desc: 'Knisternde Glut', icon: 'i-fire' },
-    { id: 'cafe', label: 'Café', desc: 'Gedämpftes Gemurmel', icon: 'i-coffee' },
-    { id: 'waves', label: 'Wellen', desc: 'Ruhiger Ozean', icon: 'i-waves' }
-];
-
 const PRESETS = [15, 25, 50];
 const DEFAULT_GOAL = 120;
 const FAV_CHIP = '♥ Favoriten';
@@ -342,9 +335,11 @@ const settings = Object.assign({
     shuffle: false,
     repeat: 'off',
     goal: DEFAULT_GOAL,
-    preset: 25,
-    ambients: {}
+    preset: 25
 }, read(LS.settings, {}));
+
+/* Frühere Versionen speicherten Ambient-Pegel (Klangraum) — der ist entfernt. */
+delete settings.ambients;
 
 const saveSettings = () => write(LS.settings, settings);
 
@@ -934,225 +929,7 @@ function updateMediaSession(track) {
 }
 
 /* --------------------------------------------------------------------------
-   7 · Ambient-Engine (Web Audio, lazy initialisiert)
-   -------------------------------------------------------------------------- */
-const ambient = {
-    ctx: null,
-    nodes: {},
-    buffers: {},
-    levels: Object.assign({}, settings.ambients)
-};
-
-function ambientContext() {
-    if (!ambient.ctx) {
-        const Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return null;
-        ambient.ctx = new Ctx();
-    }
-    if (ambient.ctx.state === 'suspended') ambient.ctx.resume();
-    return ambient.ctx;
-}
-
-function getNoiseBuffer(ctx, kind) {
-    if (!ambient.buffers[kind]) {
-        const seconds = 2;
-        const buffer = ctx.createBuffer(1, ctx.sampleRate * seconds, ctx.sampleRate);
-        const data = buffer.getChannelData(0);
-        let last = 0;
-        for (let i = 0; i < data.length; i++) {
-            const white = Math.random() * 2 - 1;
-            if (kind === 'brown') {
-                last = (last + 0.02 * white) / 1.02;
-                data[i] = last * 3.2;
-            } else {
-                data[i] = white;
-            }
-        }
-        ambient.buffers[kind] = buffer;
-    }
-    return ambient.buffers[kind];
-}
-
-function startModulation(entry, ctx) {
-    if (entry.lfos && entry.lfos.length) return;
-    const { id, shaper, filter } = entry;
-    const lfos = [];
-    const add = (freq, amount, target) => {
-        const lfo = ctx.createOscillator();
-        const depth = ctx.createGain();
-        lfo.type = 'sine';
-        lfo.frequency.value = freq;
-        depth.gain.value = amount;
-        lfo.connect(depth).connect(target);
-        lfo.start();
-        lfos.push(lfo);
-    };
-
-    if (id === 'fire') add(0.7, 0.26, shaper.gain);
-    else if (id === 'cafe') add(0.16, 0.18, shaper.gain);
-    else if (id === 'waves') {
-        add(0.08, 300, filter.frequency);
-        add(0.05, 0.22, shaper.gain);
-    }
-    entry.lfos = lfos;
-}
-
-function stopModulation(entry) {
-    if (!entry.lfos) return;
-    entry.lfos.forEach((lfo) => {
-        try { lfo.stop(); } catch (err) { /* noop */ }
-        try { lfo.disconnect(); } catch (err) { /* noop */ }
-    });
-    entry.lfos = [];
-    entry.shaper.gain.value = 1;
-}
-
-function buildAmbient(id) {
-    const ctx = ambientContext();
-    if (!ctx) return null;
-
-    const master = ctx.createGain();
-    master.gain.value = 0;
-    master.connect(ctx.destination);
-
-    const source = ctx.createBufferSource();
-    source.buffer = getNoiseBuffer(ctx, id === 'rain' ? 'white' : 'brown');
-    source.loop = true;
-
-    const filter = ctx.createBiquadFilter();
-    const shaper = ctx.createGain();
-    shaper.gain.value = 1;
-
-    if (id === 'rain') {
-        filter.type = 'highpass';
-        filter.frequency.value = 650;
-        const drop = ctx.createBiquadFilter();
-        drop.type = 'lowpass';
-        drop.frequency.value = 8200;
-        source.connect(filter).connect(drop).connect(shaper);
-    } else if (id === 'fire') {
-        filter.type = 'lowpass';
-        filter.frequency.value = 900;
-        source.connect(filter).connect(shaper);
-    } else if (id === 'cafe') {
-        filter.type = 'bandpass';
-        filter.frequency.value = 480;
-        filter.Q.value = 0.6;
-        source.connect(filter).connect(shaper);
-    } else {
-        filter.type = 'lowpass';
-        filter.frequency.value = 520;
-        source.connect(filter).connect(shaper);
-    }
-
-    shaper.connect(master);
-    source.start();
-
-    const entry = { id, master, source, shaper, filter, lfos: [] };
-    ambient.nodes[id] = entry;
-    return entry;
-}
-
-function ambientLevel(id) {
-    return ambient.levels[id] || 0;
-}
-
-function setAmbient(id, level) {
-    const v = clamp(Number(level), 0, 1);
-    ambient.levels[id] = v;
-    settings.ambients = ambient.levels;
-    saveSettings();
-
-    if (v > 0.001) {
-        const entry = ambient.nodes[id] || buildAmbient(id);
-        if (entry) {
-            const ctx = ambient.ctx;
-            startModulation(entry, ctx);
-            const target = Math.pow(v, 1.6) * 0.5;
-            entry.master.gain.cancelScheduledValues(ctx.currentTime);
-            entry.master.gain.setTargetAtTime(target, ctx.currentTime, 0.18);
-        }
-    } else if (ambient.nodes[id] && ambient.ctx) {
-        const entry = ambient.nodes[id];
-        const ctx = ambient.ctx;
-        entry.master.gain.cancelScheduledValues(ctx.currentTime);
-        entry.master.gain.setTargetAtTime(0, ctx.currentTime, 0.15);
-        stopModulation(entry);
-    }
-    syncAmbientUI();
-}
-
-function resetAllAmbients() {
-    AMBIENTS.forEach((a) => {
-        ambient.levels[a.id] = 0;
-        if (ambient.nodes[a.id] && ambient.ctx) {
-            const entry = ambient.nodes[a.id];
-            entry.master.gain.cancelScheduledValues(ambient.ctx.currentTime);
-            entry.master.gain.setTargetAtTime(0, ambient.ctx.currentTime, 0.15);
-            stopModulation(entry);
-        }
-    });
-    settings.ambients = ambient.levels;
-    saveSettings();
-    syncAmbientUI();
-}
-
-function syncAmbientUI() {
-    let activeCount = 0;
-    AMBIENTS.forEach((a) => {
-        const level = ambientLevel(a.id);
-        const active = level > 0.001;
-        if (active) activeCount++;
-        const pct = Math.round(level * 100);
-
-        const tile = $(`[data-ambient-tile="${a.id}"]`);
-        if (tile) {
-            tile.classList.toggle('is-active', active);
-            const slider = tile.querySelector('input[type="range"]');
-            if (slider && document.activeElement !== slider) slider.value = String(pct);
-            if (slider) slider.style.setProperty('--fill', `${pct}%`);
-            const label = tile.querySelector('[data-ambient-value]');
-            if (label) label.textContent = active ? `${pct} %` : a.desc;
-            const toggle = tile.querySelector('[data-ambient-tile-toggle]');
-            if (toggle) {
-                toggle.setAttribute('aria-pressed', active ? 'true' : 'false');
-                const use = toggle.querySelector('use');
-                if (use) use.setAttribute('href', active ? '#i-minus' : '#i-plus');
-            }
-        }
-        const chip = $(`[data-ambient-chip="${a.id}"]`);
-        if (chip) {
-            chip.classList.toggle('on', active);
-            chip.setAttribute('aria-pressed', active ? 'true' : 'false');
-        }
-    });
-
-    const badge = $('#ambientCount');
-    if (badge) {
-        badge.textContent = activeCount ? `${activeCount} aktiv` : 'Klangraum';
-        badge.classList.toggle('chip-accent', activeCount > 0);
-    }
-    const resetBtn = $('#ambientReset');
-    if (resetBtn) resetBtn.hidden = activeCount === 0;
-}
-
-function toggleAmbient(id, force) {
-    const current = ambientLevel(id);
-    const next = typeof force === 'number' ? force : current > 0.001 ? 0 : 0.45;
-    setAmbient(id, next);
-}
-
-function ensureAmbientNodes() {
-    AMBIENTS.forEach((a) => {
-        const level = ambientLevel(a.id);
-        if (level > 0.001 && !ambient.nodes[a.id]) {
-            setAmbient(a.id, level);
-        }
-    });
-}
-
-/* --------------------------------------------------------------------------
-   8 · Fokus-Timer (korrekte Wanduhr-Zeit & ressourcenschonender 250-ms-Takt)
+   7 · Fokus-Timer (korrekte Wanduhr-Zeit & ressourcenschonender 250-ms-Takt)
    -------------------------------------------------------------------------- */
 const timer = {
     duration: settings.preset * 60,
@@ -1249,7 +1026,6 @@ function startTimer() {
     } else if (audio.paused) {
         togglePlay();
     }
-    ensureAmbientNodes();
     timer.state = 'running';
     timer.endsAt = Date.now() + timer.remaining * 1000;
     saveTimer();
@@ -1271,7 +1047,6 @@ function pauseTimer() {
 }
 
 function resumeTimer() {
-    ensureAmbientNodes();
     timer.state = 'running';
     timer.endsAt = Date.now() + timer.remaining * 1000;
     saveTimer();
@@ -1531,7 +1306,7 @@ function updateStatsSurfaces() {
 }
 
 /* --------------------------------------------------------------------------
-   9 · Modals, Popovers & Toasts
+   8 · Modals, Popovers & Toasts
    -------------------------------------------------------------------------- */
 function toast(message, iconName = 'i-check', ms = 2400) {
     if (!toastRoot) return;
@@ -1656,7 +1431,7 @@ function openMenu(anchor, items) {
 }
 
 /* --------------------------------------------------------------------------
-   10 · Views (mit persistentem Context-Mapping & responsiven Covern)
+   9 · Views (mit persistentem Context-Mapping & responsiven Covern)
    -------------------------------------------------------------------------- */
 const route = { name: 'home', param: null };
 const contexts = Object.create(null);
@@ -1825,25 +1600,6 @@ function moodCardHTML(mix, featured) {
         </div>`;
 }
 
-function ambientTileHTML(a) {
-    const level = Math.round(ambientLevel(a.id) * 100);
-    const active = level > 0;
-    return `
-        <div class="ambient-tile ${active ? 'is-active' : ''}" data-ambient-tile="${a.id}">
-            <div class="ambient-tile-head" data-action="ambient-toggle" data-ambient-tile-toggle="${a.id}">
-                <span class="ambient-icon">${icon(a.icon)}</span>
-                <span class="ambient-label">
-                    <b>${esc(a.label)}</b>
-                    <span data-ambient-value>${active ? `${level} %` : esc(a.desc)}</span>
-                </span>
-                <span class="icon-btn" role="button" tabindex="0" aria-label="${esc(a.label)} ein/aus" aria-pressed="${active}">
-                    ${icon(active ? 'i-minus' : 'i-plus')}
-                </span>
-            </div>
-            <input type="range" min="0" max="100" value="${level}" style="--fill:${level}%" data-ambient-range="${a.id}" aria-label="Lautstärke ${esc(a.label)}">
-        </div>`;
-}
-
 function favoritesCardHTML() {
     if (!liked.size) return '';
     return `
@@ -1902,14 +1658,13 @@ function renderHome() {
 
     const mixCards = MIXES.map((mix, i) => moodCardHTML(mix, i === 0)).join('');
     const collections = favoritesCardHTML() + playlists.slice(0, 5).map(collectionCardHTML).join('') + addCollectionCardHTML();
-    const activeAmbients = AMBIENTS.filter((a) => ambientLevel(a.id) > 0.001).length;
 
     viewEls.home.innerHTML = `
         <div class="view-head">
             <div>
                 <p class="eyebrow"><span class="dot"></span> ${esc(dateLabel())} · Focus Studio</p>
                 <h1 class="display">${esc(greeting())}. <em>Zeit zu fokussieren.</em></h1>
-                <p class="view-head-sub">Ein Timer, kuratierte Klänge und ein Klangraum, der Ablenkung einfach übertönt.</p>
+                <p class="view-head-sub">Ein Timer, kuratierte Klänge und ein Player, der sich wie ein ruhiges Musik-Studio anfühlt.</p>
             </div>
         </div>
 
@@ -1983,20 +1738,6 @@ function renderHome() {
 
         <section class="section">
             <div class="section-head">
-                <div>
-                    <h2>Klangraum</h2>
-                    <p class="hint">Mische ruhige Hintergründe zu deiner Musik — oder lass sie allein laufen.</p>
-                </div>
-                <div class="section-head-actions">
-                    <button class="text-btn" id="ambientReset" data-action="ambient-reset" ${activeAmbients ? '' : 'hidden'}>Alle aus</button>
-                    <span class="chip ${activeAmbients ? 'chip-accent' : ''}" id="ambientCount">${activeAmbients ? `${activeAmbients} aktiv` : 'Klangraum'}</span>
-                </div>
-            </div>
-            <div class="ambient-grid">${AMBIENTS.map(ambientTileHTML).join('')}</div>
-        </section>
-
-        <section class="section">
-            <div class="section-head">
                 <h2>Deine Sammlungen</h2>
                 <a class="link-more" href="#/collections">Verwalten ${icon('i-arrow-right')}</a>
             </div>
@@ -2011,7 +1752,6 @@ function renderHome() {
             ${trackListHTML(focusIds, { ids: focusIds, label: focusTitle, type: 'home' }, 'ctx-home')}
         </section>
     `;
-    syncAmbientUI();
 }
 
 /* ---------- Sammlungen ---------- */
@@ -2537,7 +2277,7 @@ function updateNav(overrideName) {
 }
 
 /* --------------------------------------------------------------------------
-   11 · Player-Overlay, Scroll-Lock & effiziente Queue
+   10 · Player-Overlay, Scroll-Lock & effiziente Queue
    -------------------------------------------------------------------------- */
 function syncScrollLock() {
     const anyOpen = playerEl.classList.contains('open')
@@ -2666,7 +2406,7 @@ function seekInit(el, useThumb) {
 }
 
 /* --------------------------------------------------------------------------
-   12 · Playlist-Modals
+   11 · Playlist-Modals
    -------------------------------------------------------------------------- */
 function playlistPickerMount(overlay, selectedIds) {
     const listEl = overlay.querySelector('#pickerList');
@@ -2857,11 +2597,27 @@ function openAddToPlaylist(trackId) {
 }
 
 /* --------------------------------------------------------------------------
-   13 · Chime (sanfter Abschluss-Ton)
+   12 · Chime (sanfter Abschluss-Ton)
    -------------------------------------------------------------------------- */
+let chimeCtx = null;
+
+function chimeContext() {
+    try {
+        if (!chimeCtx) {
+            const Ctx = window.AudioContext || window.webkitAudioContext;
+            if (!Ctx) return null;
+            chimeCtx = new Ctx();
+        }
+        if (chimeCtx.state === 'suspended') chimeCtx.resume();
+        return chimeCtx;
+    } catch (err) {
+        return null;
+    }
+}
+
 function chime() {
     try {
-        const ctx = ambientContext();
+        const ctx = chimeContext();
         if (!ctx) return;
         const now = ctx.currentTime;
         [523.25, 783.99, 1046.5].forEach((freq, i) => {
@@ -2880,7 +2636,7 @@ function chime() {
 }
 
 /* --------------------------------------------------------------------------
-   14 · Events & Aktionen
+   13 · Events & Aktionen
    -------------------------------------------------------------------------- */
 function handleAction(action, el) {
     switch (action) {
@@ -3050,15 +2806,6 @@ function handleAction(action, el) {
             return;
         case 'edit-playlist':
             openPlaylistEditor(el.dataset.playlist);
-            return;
-        case 'ambient-toggle':
-            toggleAmbient(el.dataset.ambientTileToggle);
-            return;
-        case 'ambient-reset':
-            resetAllAmbients();
-            return;
-        case 'ambient-focus-toggle':
-            toggleAmbient(el.dataset.ambientChip);
             return;
         case 'preset':
             setPreset(Number(el.dataset.preset));
@@ -3429,11 +3176,6 @@ function initPlayerGestures() {
 let searchFrame = 0;
 document.addEventListener('input', (event) => {
     const target = event.target;
-    if (target.matches('[data-ambient-range]')) {
-        target.style.setProperty('--fill', `${target.value}%`);
-        setAmbient(target.dataset.ambientRange, Number(target.value) / 100);
-        return;
-    }
     if (target.id === 'playerVolume') {
         target.style.setProperty('--fill', `${Number(target.value) * 100}%`);
         setVolume(Number(target.value));
@@ -3537,7 +3279,6 @@ audio.addEventListener('playing', () => {
     playback.errors = 0;
     setBuffering(false);
     updateConnection();
-    ensureAmbientNodes();
     scheduleNextPreload();
 });
 audio.addEventListener('canplay', () => {
@@ -3581,19 +3322,9 @@ miniEl.addEventListener('click', (event) => {
 });
 
 /* --------------------------------------------------------------------------
-   15 · Fokus-Modus
+   14 · Fokus-Modus
    -------------------------------------------------------------------------- */
-function renderFocusAmbient() {
-    const wrap = $('#focusAmbient');
-    if (!wrap) return;
-    wrap.innerHTML = AMBIENTS.map((a) => {
-        const on = ambientLevel(a.id) > 0.001;
-        return `<button class="ambient-chip ${on ? 'on' : ''}" data-action="ambient-focus-toggle" data-ambient-chip="${a.id}" aria-pressed="${on}">${icon(a.icon)} ${esc(a.label)}</button>`;
-    }).join('');
-}
-
 function openFocusMode() {
-    renderFocusAmbient();
     focusModeEl.classList.add('open');
     focusModeEl.setAttribute('aria-hidden', 'false');
     syncScrollLock();
@@ -3612,9 +3343,9 @@ function closeFocusMode() {
 }
 
 /* --------------------------------------------------------------------------
-   16 · Updates (unterbricht niemals laufende Musik oder den App-Start)
+   15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.3';
+const APP_VERSION = '2026.11.30.4';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3737,7 +3468,7 @@ function setupUpdater() {
 }
 
 /* --------------------------------------------------------------------------
-   17 · Start-Choreografie & Init (flackerfrei, 0 Canvas-Stall, sofort bereit)
+   16 · Start-Choreografie & Init (flackerfrei, 0 Canvas-Stall, sofort bereit)
    -------------------------------------------------------------------------- */
 function scheduleIdle(task, fallbackMs = 120) {
     if (typeof window.requestIdleCallback === 'function') {
