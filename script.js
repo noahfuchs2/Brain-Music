@@ -2672,15 +2672,26 @@ function startupDiagnostics() {
     const screenH = safe(() => window.screen.height, 0);
     const firstMatch = matching.length ? matching[0].getAttribute('href') : '';
     const lastMatch = matching.length ? matching[matching.length - 1].getAttribute('href') : '';
+    const ua = safe(() => navigator.userAgent, '');
+    const iosMatch = /OS (\d+)[._](\d+)/.exec(ua);
+    const ios = iosMatch ? `${iosMatch[1]}.${iosMatch[2]}` : 'kein iOS';
+    const nav = safe(() => performance.getEntriesByType('navigation')[0], null) || {};
+    const firstPaint = safe(() => (performance.getEntriesByName('first-paint')[0] || {}).startTime, 0);
+    const ms = (value) => (value ? `${Math.round(value)} ms` : 'n/a');
+    const revealAt = safe(() => window.__bmRevealAt, 0);
     const lines = [
         `Version: ${APP_VERSION}`,
         `Startmodus: ${standalone ? 'Home-Screen-App (standalone)' : 'Browser-Tab'}`,
+        `iOS-Version: ${ios}`,
         `Fenster: ${safe(() => window.innerWidth, 0)}x${safe(() => window.innerHeight, 0)} CSS-px @${dpr}x`,
         `Bildschirm: ${screenW}x${screenH} CSS-px`,
         `Farbmodus: ${mq('(prefers-color-scheme: dark)') === 'ja' ? 'dunkel' : 'hell'}`,
         `Startbilder: ${links.length} verlinkt, ${matching.length} passen`,
         `Startbild 1. Treffer: ${firstMatch || 'KEINES - iOS zeigt hier Weiss'}`,
-        `Startbild letzter Treffer: ${lastMatch || 'KEINES'}`
+        `Startbild letzter Treffer: ${lastMatch || 'KEINES'}`,
+        `Seite geladen: ${ms(nav.domContentLoadedEventEnd)}`,
+        `Erster Bildaufbau: ${ms(firstPaint)}`,
+        `Vorhang weg: ${ms(revealAt)}`
     ];
     return lines.join('\n');
 }
@@ -3489,7 +3500,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.7';
+const APP_VERSION = '2026.11.30.8';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3717,6 +3728,7 @@ function revealStudio() {
         const finish = () => {
             if (removed) return;
             removed = true;
+            try { window.__bmRevealAt = performance.now(); } catch (err) { /* noop */ }
             window.clearTimeout(fallbackTimer);
             if (veil.parentNode) veil.remove();
             handOver();
