@@ -27,7 +27,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 | **Bibliothek** | Echtzeit-Suche, Favoriten- und Genre-Filter, Sortierung nach A–Z / BPM / Beliebtheit |
 | **Player** | Vollbild-Player mit Queue, Shuffle, Repeat (alle/einer), Lautstärke, Seek, Media-Session-Steuerung |
 | **Statistik** | Fokuszeit heute & Woche, Serie, Sessions, Ziel-Editor und direkt abspielbare Top-Titel |
-| **PWA** | Installierbar, Offline-Shell per Service Worker (`v24`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
+| **PWA** | Installierbar, Offline-Shell per Service Worker (`v25`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
 | **A11y** | Tastatursteuerung, ARIA-Rollen, Fokus-Ringe, `prefers-reduced-motion` |
 
 ## Tastatur
@@ -45,7 +45,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 index.html           App-Shell, persistente View-Container, Icon-Sprite, Player- & Fokus-Overlay
 styles.css           Konsolidiertes, GPU-schonendes Design-System (Tokens, Komponenten, Responsive, A11y)
 script.js            Daten, Playback-Engine, Timer, gecachter Router & Views
-sw.js                Service Worker v24 (App-Shell & Cover gecacht, Audio bleibt im Netz)
+sw.js                Service Worker v25 (App-Shell & Cover gecacht, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
 assets/covers/       Cover der kuratierten Sammlungen (900 × 900)
 assets/covers/thumbs/ Vorschaubilder für Listen & Karten (96 px, 200 px)
@@ -86,7 +86,7 @@ Start automatisch übernommen.
 
 ## Updates
 
-Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v24`) — ohne Datenverlust:
+Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v25`) — ohne Datenverlust:
 
 - **Netzwerk zuerst mit Timeout-Schutz:** Online lädt die App-Shell frisch vom Server; bei
   träger Verbindung greift nach 2,2 Sekunden sofort der lokale Cache.
@@ -120,6 +120,21 @@ Der Start läuft in drei nahtlosen Schritten, ohne weißen Blitz und ohne hartes
 3. **Reveal:** frühestens nach 520 ms, spätestens nach 1,6 s, dann ein weicher
    380-ms-Opacity-Cross-Fade in die fertig gerenderte App (Service Worker wird erst
    danach im Idle registriert, damit der Start nicht ruckelt).
+
+## Wiedergabe-Animation
+
+Läuft nur, solange `body.is-playing` gesetzt ist, und schaltet sich bei
+`prefers-reduced-motion` automatisch ab:
+
+- **Mini-Player:** dreiteiliger Equalizer vor dem Titel, Halo um den Play-Knopf,
+  warmer Glow am Cover.
+- **Titelzeile:** der Akzentstrich der laufenden Zeile atmet ruhig.
+- **Großer Player:** Cover atmet langsam (7 s), darunter ein weicher Akzent-Glow;
+  der vorhandene 7-Balken-Equalizer läuft weiter.
+- **Fokus-Ansicht:** kleiner Equalizer neben dem Soundtrack-Label.
+
+Alles rein CSS-basiert (keine zusätzlichen Timer, kein Layout-Umbau außer dem
+Wrapper `.mini-text`), Animationen ausschließlich über `transform`/`opacity`.
 
 ## Sicherung
 
