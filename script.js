@@ -2009,7 +2009,15 @@ function renderStats() {
             <span id="statsVersionLabel">Brain Music · Version ${APP_VERSION}</span>
             <button class="text-btn" data-action="check-update">Nach Update suchen</button>
         </div>
+
+        <details class="diag">
+            <summary>Start-Diagnose</summary>
+            <pre id="diagOut">…</pre>
+            <button class="text-btn" data-action="diag-copy">Diagnose kopieren</button>
+        </details>
     `;
+
+    fillDiagnostics();
 }
 
 /* ---------- Detail ---------- */
@@ -2636,6 +2644,51 @@ function chime() {
 }
 
 /* --------------------------------------------------------------------------
+   · Start-Diagnose (zeigt, was iOS beim Kaltstart wirklich sieht)
+   -------------------------------------------------------------------------- */
+function startupDiagnostics() {
+    const safe = (fn, fallback) => {
+        try { return fn(); } catch (err) { return fallback; }
+    };
+    const mq = (query) => safe(() => (window.matchMedia(query).matches ? 'ja' : 'nein'), '?');
+    const standalone = mq('(display-mode: standalone)') === 'ja' || navigator.standalone === true;
+    const links = safe(() => Array.from(document.querySelectorAll('link[rel="apple-touch-startup-image"]')), []);
+    const matching = links.filter((link) => {
+        const media = link.getAttribute('media');
+        return !media || safe(() => window.matchMedia(media).matches, false);
+    });
+    const dpr = safe(() => window.devicePixelRatio, 0);
+    const screenW = safe(() => window.screen.width, 0);
+    const screenH = safe(() => window.screen.height, 0);
+    const best = matching.length ? matching[matching.length - 1].getAttribute('href') : '';
+    const lines = [
+        `Version: ${APP_VERSION}`,
+        `Startmodus: ${standalone ? 'Home-Screen-App (standalone)' : 'Browser-Tab'}`,
+        `Fenster: ${safe(() => window.innerWidth, 0)}x${safe(() => window.innerHeight, 0)} CSS-px @${dpr}x`,
+        `Bildschirm: ${screenW}x${screenH} CSS-px`,
+        `Farbmodus: ${mq('(prefers-color-scheme: dark)') === 'ja' ? 'dunkel' : 'hell'}`,
+        `Startbilder: ${links.length} verlinkt, ${matching.length} passen`,
+        `Passendes Startbild: ${best || 'KEINES - iOS zeigt hier Weiss'}`
+    ];
+    return lines.join('\n');
+}
+
+function fillDiagnostics() {
+    const out = $('#diagOut');
+    if (!out) return;
+    out.textContent = startupDiagnostics();
+    if (!('caches' in window)) return;
+    const add = (text) => { out.textContent += `\n${text}`; };
+    try {
+        caches.keys().then((keys) => {
+            add(`Cache: ${keys.join(', ') || 'keine'}`);
+            const controller = navigator.serviceWorker && navigator.serviceWorker.controller;
+            add(`Service Worker: ${controller ? controller.scriptURL.split('/').pop() : 'inaktiv'}`);
+        }).catch(() => add('Cache: nicht lesbar'));
+    } catch (err) { add('Cache: nicht lesbar'); }
+}
+
+/* --------------------------------------------------------------------------
    13 · Events & Aktionen
    -------------------------------------------------------------------------- */
 function handleAction(action, el) {
@@ -2826,6 +2879,19 @@ function handleAction(action, el) {
         case 'open-focus':
             openFocusMode();
             return;
+        case 'diag-copy': {
+            const out = $('#diagOut');
+            const text = out ? out.textContent : '';
+            if (!text) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text)
+                    .then(() => toast('Diagnose kopiert', 'i-check'))
+                    .catch(() => toast('Kopieren nicht möglich — bitte abfotografieren'));
+            } else {
+                toast('Kopieren nicht möglich — bitte abfotografieren');
+            }
+            return;
+        }
         case 'check-update':
             if (window.bmCheckUpdate) window.bmCheckUpdate();
             return;
@@ -3345,7 +3411,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.4';
+const APP_VERSION = '2026.11.30.5';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
