@@ -2695,11 +2695,32 @@ function startupDiagnostics() {
         `Startbild-Media: ${lastMedia || '-'}`,
         `Startbild-URL: ${lastUrl || '-'}`,
         `Erwartete Query: ${expected}`,
+        ...playbackDiagnostics(),
         `Seite geladen: ${ms(nav.domContentLoadedEventEnd)}`,
         `Erster Bildaufbau: ${ms(firstPaint)}`,
         `Vorhang weg: ${ms(revealAt)}`
     ];
     return lines.join('\n');
+}
+
+/* Belegt auf dem Gerät, ob die Wiedergabe-Anzeige überhaupt aktiv ist. */
+function playbackDiagnostics() {
+    const safe = (fn, fallback) => {
+        try { return fn(); } catch (err) { return fallback; }
+    };
+    const mini = $('#mini');
+    const bars = $$('.mini-meta .eq-bars i');
+    const first = bars[0];
+    const animation = first ? safe(() => window.getComputedStyle(first).animationName, '?') : '–';
+    const duration = first ? safe(() => window.getComputedStyle(first).animationDuration, '?') : '–';
+    const reduced = safe(() => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'ja' : 'nein'), '?');
+    const miniRect = mini && !mini.hidden ? `${Math.round(mini.getBoundingClientRect().width)}x${Math.round(mini.getBoundingClientRect().height)}` : 'nicht sichtbar';
+    return [
+        `Wiedergabe: ${document.body.classList.contains('is-playing') ? 'läuft (is-playing gesetzt)' : 'pausiert'}`,
+        `Mini-Player: ${miniRect}`,
+        `Equalizer: ${bars.length} Balken, Animation ${animation} / ${duration}`,
+        `Bewegung reduziert: ${reduced}`
+    ];
 }
 
 function fillDiagnostics() {
@@ -3506,7 +3527,10 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.13';
+const APP_VERSION = '2026.11.30.14';
+/* Muss zum VERSION-String in sw.js passen. Weicht er ab, läuft die Seite aus
+   einem alten Cache — dann lädt die App sich einmal selbst neu. */
+const SHELL_VERSION = 'brain-music-v28';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3576,6 +3600,35 @@ window.bmCheckUpdate = async () => {
     }
     toast(`Brain Music ist aktuell (${APP_VERSION})`, 'i-check');
 };
+
+/* Vergleicht die laufende Seite mit der tatsächlich ausgelieferten Shell.
+   Passt die Version nicht, läuft die Seite aus einem alten Cache — dann wird
+   einmal neu geladen (pro Zielversion abgesichert, kein Reload-Loop). */
+async function ensureFreshShell() {
+    if (typeof fetch !== 'function' || !navigator.onLine) return;
+    if (!('serviceWorker' in navigator)) return;
+    let text = '';
+    try {
+        const res = await fetch(`sw.js?probe=${Date.now()}`, { cache: 'no-store' });
+        if (!res || !res.ok) return;
+        text = await res.text();
+    } catch (err) {
+        return;
+    }
+    const match = /VERSION\s*=\s*'([^']+)'/.exec(text);
+    if (!match || match[1] === SHELL_VERSION) return;
+    const key = `bm.shell.reload.${match[1]}`;
+    let already = false;
+    try { already = sessionStorage.getItem(key) === '1'; } catch (err) { /* privat */ }
+    if (already) return;
+    try { sessionStorage.setItem(key, '1'); } catch (err) { /* privat */ }
+    try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update();
+    } catch (err) { /* noop */ }
+    /* Während der Startvorhang steht, ist der Reload unsichtbar. */
+    window.setTimeout(() => location.reload(), 900);
+}
 
 function setupUpdater() {
     const sw = navigator.serviceWorker;
@@ -3887,6 +3940,7 @@ function init() {
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
         /* Erst nach dem Reveal im Idle registrieren: kein Netz-/Parsing-Stau,
            keine Main-Thread-Konkurrenz während Splash-Handover und Cross-Fade. */
+        window.setTimeout(() => { ensureFreshShell(); }, 150);
         window.addEventListener('load', () => scheduleIdle(() => setupUpdater(), 400), { once: true });
     }
 }

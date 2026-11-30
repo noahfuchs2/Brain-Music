@@ -27,7 +27,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 | **Bibliothek** | Echtzeit-Suche, Favoriten- und Genre-Filter, Sortierung nach A–Z / BPM / Beliebtheit |
 | **Player** | Vollbild-Player mit Queue, Shuffle, Repeat (alle/einer), Lautstärke, Seek, Media-Session-Steuerung |
 | **Statistik** | Fokuszeit heute & Woche, Serie, Sessions, Ziel-Editor und direkt abspielbare Top-Titel |
-| **PWA** | Installierbar, Offline-Shell per Service Worker (`v27`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
+| **PWA** | Installierbar, Offline-Shell per Service Worker (`v28`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
 | **A11y** | Tastatursteuerung, ARIA-Rollen, Fokus-Ringe, `prefers-reduced-motion` |
 
 ## Tastatur
@@ -45,7 +45,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 index.html           App-Shell, persistente View-Container, Icon-Sprite, Player- & Fokus-Overlay
 styles.css           Konsolidiertes, GPU-schonendes Design-System (Tokens, Komponenten, Responsive, A11y)
 script.js            Daten, Playback-Engine, Timer, gecachter Router & Views
-sw.js                Service Worker v27 (App-Shell & Cover gecacht, Audio bleibt im Netz)
+sw.js                Service Worker v28 (App-Shell & Cover gecacht, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
 assets/covers/       Cover der kuratierten Sammlungen (900 × 900)
 assets/covers/thumbs/ Vorschaubilder für Listen & Karten (96 px, 200 px)
@@ -86,7 +86,7 @@ Start automatisch übernommen.
 
 ## Updates
 
-Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v27`) — ohne Datenverlust:
+Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v28`) — ohne Datenverlust:
 
 - **Netzwerk zuerst mit Timeout-Schutz:** Online lädt die App-Shell frisch vom Server; bei
   träger Verbindung greift nach 2,2 Sekunden sofort der lokale Cache.
@@ -126,13 +126,13 @@ Der Start läuft in drei nahtlosen Schritten, ohne weißen Blitz und ohne hartes
 Läuft nur, solange `body.is-playing` gesetzt ist, und schaltet sich bei
 `prefers-reduced-motion` automatisch ab:
 
-- **Mini-Player:** Welle aus fünf Balken (eigene Dauer und Phasenversatz, dadurch
-  läuft die Bewegung sichtbar von links nach rechts), pulsierender Lichtsaum am
-  Cover, Halo um den Play-Knopf.
+- **Mini-Player:** Welle aus fünf Balken mit eigenem Takt (3,2–4,6 s) und
+  Phasenversatz — langsam und ruhig, passend zu den 60–70-BPM-Tracks. Dazu ein
+  sanfter Lichtsaum am Cover und ein Halo am Play-Knopf.
 - **Titelzeile:** der Akzentstrich der laufenden Zeile atmet ruhig.
-- **Großer Player:** Cover atmet langsam (7 s), darunter ein weicher Akzent-Glow,
-  ein Ring läuft alle 4,2 s nach außen; die sieben Balken laufen im selben
-  Wellen-Rhythmus wie der Mini-Player.
+- **Großer Player:** Cover atmet sehr langsam (11 s), darunter ein weicher
+  Akzent-Glow, ein Ring läuft alle 7,6 s nach außen; die sieben Balken laufen im
+  selben ruhigen Wellen-Rhythmus wie der Mini-Player.
 - **Fokus-Ansicht:** kleiner Equalizer neben dem Soundtrack-Label.
 
 Alles rein CSS-basiert (keine zusätzlichen Timer, kein Layout-Umbau außer dem
@@ -156,6 +156,9 @@ Die Update-Pille lebt in der Sidebar — die ist auf dem iPhone ausgeblendet. De
 - Der Shell-Cache wird **0,5 s** nach dem Start revalidiert (statt 2,2 s) und zusätzlich
   beim Wechsel in den Hintergrund (`bm:revalidate`), damit auch ein kurzer Blick in die
   App den Cache auf den neuen Stand bringt.
+- **Selbstheilung:** Beim Start vergleicht die Seite ihre `SHELL_VERSION` mit der
+  tatsächlich ausgelieferten `sw.js`. Passt sie nicht, lädt die App einmal neu — während
+  der Vorhang steht, also unsichtbar, und pro Zielversion nur einmal.
 
 ## Start-Diagnose
 
