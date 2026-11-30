@@ -3,12 +3,16 @@
    Performance-optimized design system, layout & components
    ========================================================================== */
 
+@view-transition {
+    navigation: auto;
+}
+
 /* ---------- Lokale Schriften (0 Netzwerk-FOUT, 100% im SW-Cache) ---------- */
 @font-face {
     font-family: "Inter";
     font-style: normal;
     font-weight: 100 900;
-    font-display: block;
+    font-display: swap;
     src: url("assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -17,7 +21,7 @@
     font-family: "Inter";
     font-style: normal;
     font-weight: 100 900;
-    font-display: block;
+    font-display: swap;
     src: url("assets/fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -26,7 +30,7 @@
     font-family: "Instrument Serif";
     font-style: normal;
     font-weight: 400;
-    font-display: block;
+    font-display: swap;
     src: url("assets/fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -35,7 +39,7 @@
     font-family: "Instrument Serif";
     font-style: normal;
     font-weight: 400;
-    font-display: block;
+    font-display: swap;
     src: url("assets/fonts/instrument-serif-latin-ext-400-normal.woff2") format("woff2");
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -44,7 +48,7 @@
     font-family: "Instrument Serif";
     font-style: italic;
     font-weight: 400;
-    font-display: block;
+    font-display: swap;
     src: url("assets/fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -53,7 +57,7 @@
     font-family: "Instrument Serif";
     font-style: italic;
     font-weight: 400;
-    font-display: block;
+    font-display: swap;
     src: url("assets/fonts/instrument-serif-latin-ext-400-italic.woff2") format("woff2");
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -85,13 +89,96 @@
     --shadow-lg: 0 28px 64px -22px rgba(0, 0, 0, .78);
     --shadow-md: 0 16px 36px -16px rgba(0, 0, 0, .68);
     --ease: cubic-bezier(.22, 1, .36, 1);
+    --ease-sheet: cubic-bezier(.32, .72, 0, 1);
     --sidebar-w: 256px;
     --mini-h: 82px;
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
+    background-color: #0a0908;
     color-scheme: dark;
+}
+
+/* ---------- Flackerfreier Studio-Startschleier (reines SVG, 0 Canvas/GPU-Stall) ---------- */
+.boot-veil {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: grid;
+    place-items: center;
+    background:
+        radial-gradient(46% 38% at 50% 46%, rgba(255, 174, 84, .09), transparent 70%),
+        #0a0908;
+    opacity: 1;
+    pointer-events: auto;
+    touch-action: none;
+    overscroll-behavior: none;
+    -webkit-user-select: none;
+    user-select: none;
+    transition: opacity .22s cubic-bezier(.22, 1, .36, 1);
+}
+
+.boot-veil.is-leaving {
+    opacity: 0;
+    pointer-events: none;
+    touch-action: auto;
+}
+
+html:not(.is-booting) .boot-veil:not(.is-leaving) {
+    display: none;
+}
+
+.boot-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    text-align: center;
+}
+
+.boot-mark {
+    display: grid;
+    place-items: center;
+    width: 68px;
+    height: 68px;
+    border-radius: 20px;
+    color: #ffb45c;
+    background: linear-gradient(155deg, rgba(255, 180, 92, .14), rgba(255, 180, 92, .03));
+    border: 1px solid rgba(255, 180, 92, .24);
+    box-shadow: 0 20px 44px -18px rgba(0, 0, 0, .88), inset 0 1px 0 rgba(255, 255, 255, .09);
+}
+
+.boot-mark svg {
+    width: 40px;
+    height: 40px;
+    display: block;
+}
+
+.boot-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    opacity: .9;
+    font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+.boot-title {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .24em;
+    text-transform: uppercase;
+    color: #f4efe7;
+    padding-left: .24em;
+}
+
+.boot-sub {
+    font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    font-style: italic;
+    font-size: 17px;
+    line-height: 1.15;
+    color: #ffb45c;
 }
 
 /* ---------- Reset ---------- */
@@ -109,12 +196,14 @@
 
 html {
     -webkit-text-size-adjust: 100%;
+    background-color: #0a0908;
     overflow-x: clip;
 }
 
 body {
     margin: 0;
     min-height: 100vh;
+    background-color: #0a0908;
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-ui);
@@ -175,6 +264,22 @@ input,
 .mini {
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+}
+
+button,
+.sidebar,
+.tabbar,
+.mini,
+.player,
+.focus-mode,
+.filter-chip,
+.preset,
+.mood-card,
+.collection-card,
+.track-row,
+.ambient-tile-head {
+    -webkit-user-select: none;
+    user-select: none;
 }
 
 img {
@@ -878,7 +983,11 @@ body.is-buffering .status-dot {
     font-size: 12.5px;
     font-weight: 550;
     color: var(--text-3);
-    transition: color .14s, background-color .14s;
+    transition: color .14s, background-color .14s, transform .1s var(--ease);
+}
+
+.preset:active {
+    transform: scale(.95);
 }
 
 .preset:hover {
@@ -1637,7 +1746,7 @@ input[type="range"]:active::-webkit-slider-thumb {
     gap: 14px;
     padding: 9px 16px 9px 12px;
     border-bottom: 1px solid rgba(255, 255, 255, .045);
-    transition: background-color .12s;
+    transition: background-color .12s, transform .1s var(--ease);
     text-align: left;
     cursor: pointer;
 }
@@ -1651,7 +1760,8 @@ input[type="range"]:active::-webkit-slider-thumb {
 }
 
 .track-row:active {
-    background: rgba(255, 255, 255, .06);
+    background: rgba(255, 255, 255, .065);
+    transform: scale(.994);
 }
 
 .track-row.is-current {
@@ -2575,8 +2685,9 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transform: translate3d(0, 18px, 0);
-    transition: opacity .21s var(--ease), transform .22s var(--ease), visibility .22s;
+    contain: layout paint style;
+    transform: translate3d(0, 28px, 0) scale(.988);
+    transition: opacity .24s var(--ease-sheet), transform .28s var(--ease-sheet), visibility .28s;
     background: radial-gradient(90% 70% at 50% 10%, #1c1611, #0a0908 75%);
     overflow: hidden;
     overscroll-behavior: contain;
@@ -2586,13 +2697,31 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) scale(1);
 }
 
-/* Pausiert alle Kind-Animationen, solange das Overlay geschlossen ist */
+.player.is-dragging {
+    transition: none !important;
+}
+
+/* Pausiert alle Kind-Animationen & spart Blur-Textur, solange das Overlay geschlossen ist */
 .player:not(.open) *,
 .focus-mode:not(.open) * {
     animation-play-state: paused !important;
+}
+
+.player:not(.open):not(.is-closing) .player-bg {
+    display: none;
+}
+
+.player-grabber {
+    display: none;
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 246, 235, .22);
+    margin: 0 auto 8px;
+    flex: none;
 }
 
 .player-bg {
@@ -3130,8 +3259,9 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
-    transform: scale(1.015);
-    transition: opacity .22s var(--ease), transform .24s var(--ease), visibility .24s;
+    contain: layout paint style;
+    transform: translate3d(0, 20px, 0) scale(.99);
+    transition: opacity .24s var(--ease-sheet), transform .28s var(--ease-sheet), visibility .28s;
     background: radial-gradient(100% 100% at 50% 0%, #171310 0%, #0a0908 55%, #070605 100%);
     overflow: hidden;
     overscroll-behavior: none;
@@ -3142,7 +3272,11 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
-    transform: none;
+    transform: translate3d(0, 0, 0) scale(1);
+}
+
+.focus-mode.is-dragging {
+    transition: none !important;
 }
 
 .focus-glow {
@@ -4001,6 +4135,19 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
         bottom: calc(64px + var(--safe-bottom) + var(--mini-h) + 26px);
     }
 
+    .player {
+        transform: translate3d(0, 100%, 0);
+        transition: transform .32s var(--ease-sheet), opacity .22s var(--ease-sheet), visibility .32s;
+    }
+
+    .player.open {
+        transform: translate3d(0, 0, 0);
+    }
+
+    .player-grabber {
+        display: block;
+    }
+
     .player-stage {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -4575,9 +4722,9 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *:not(.boot-intro):not(.boot-intro *),
-    *:not(.boot-intro):not(.boot-intro *)::before,
-    *:not(.boot-intro):not(.boot-intro *)::after {
+    *:not(.boot-veil):not(.boot-veil *),
+    *:not(.boot-veil):not(.boot-veil *)::before,
+    *:not(.boot-veil):not(.boot-veil *)::after {
         animation-duration: .001ms !important;
         animation-iteration-count: 1 !important;
         transition-duration: .001ms !important;
