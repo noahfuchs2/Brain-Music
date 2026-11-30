@@ -4743,57 +4743,45 @@ body.is-playing .eq-bars i {
 }
 
 body.is-playing .eq-bars i:nth-child(1) {
-    animation-duration: 1.15s;
-    animation-delay: -.15s;
+    animation-duration: 3.2s;
+    animation-delay: -.4s;
 }
 
 body.is-playing .eq-bars i:nth-child(2) {
-    animation-duration: 1.55s;
-    animation-delay: -.6s;
+    animation-duration: 4.1s;
+    animation-delay: -1.6s;
 }
 
 body.is-playing .eq-bars i:nth-child(3) {
-    animation-duration: 1.3s;
-    animation-delay: -.3s;
+    animation-duration: 3.6s;
+    animation-delay: -.9s;
 }
 
 body.is-playing .eq-bars i:nth-child(4) {
-    animation-duration: 1.7s;
-    animation-delay: -.8s;
+    animation-duration: 4.6s;
+    animation-delay: -2.2s;
 }
 
 body.is-playing .eq-bars i:nth-child(5) {
-    animation-duration: 1.4s;
-    animation-delay: -.45s;
+    animation-duration: 3.9s;
+    animation-delay: -1.2s;
 }
 
 @keyframes eq-wave {
-    0% {
-        transform: scaleY(.22);
-    }
-
-    18% {
-        transform: scaleY(.86);
-    }
-
-    34% {
-        transform: scaleY(.36);
-    }
-
-    52% {
-        transform: scaleY(1);
-    }
-
-    68% {
+    0%, 100% {
         transform: scaleY(.3);
     }
 
-    84% {
-        transform: scaleY(.72);
+    28% {
+        transform: scaleY(.62);
     }
 
-    100% {
-        transform: scaleY(.22);
+    52% {
+        transform: scaleY(.44);
+    }
+
+    76% {
+        transform: scaleY(.82);
     }
 }
 
@@ -4816,16 +4804,16 @@ body.is-playing .eq-bars i:nth-child(5) {
 }
 
 body.is-playing .mini-cover {
-    animation: cover-pulse 2.7s ease-in-out infinite;
+    animation: cover-pulse 5.4s ease-in-out infinite;
 }
 
 @keyframes cover-pulse {
     0%, 100% {
-        box-shadow: 0 0 0 1px rgba(255, 180, 92, .3), 0 6px 16px -8px rgba(255, 153, 56, .45);
+        box-shadow: 0 0 0 1px rgba(255, 180, 92, .26), 0 6px 16px -8px rgba(255, 153, 56, .38);
     }
 
     50% {
-        box-shadow: 0 0 0 2px rgba(255, 180, 92, .6), 0 10px 30px -10px rgba(255, 153, 56, .9);
+        box-shadow: 0 0 0 1.5px rgba(255, 180, 92, .48), 0 9px 26px -10px rgba(255, 153, 56, .7);
     }
 }
 
@@ -4847,7 +4835,7 @@ body.is-playing .mini-cover {
 }
 
 body.is-playing .mini-play::after {
-    animation: play-halo 2.8s ease-out infinite;
+    animation: play-halo 4.8s ease-out infinite;
 }
 
 @keyframes play-halo {
@@ -4863,18 +4851,18 @@ body.is-playing .mini-play::after {
 }
 
 body.is-playing .track-row.is-current::before {
-    animation: current-bar 2.6s ease-in-out infinite;
+    animation: current-bar 4.4s ease-in-out infinite;
 }
 
 @keyframes current-bar {
     0%, 100% {
-        opacity: .72;
+        opacity: .6;
         transform: scaleY(1);
     }
 
     50% {
         opacity: 1;
-        transform: scaleY(1.3);
+        transform: scaleY(1.18);
     }
 }
 
@@ -4909,15 +4897,15 @@ body.is-playing .track-row.is-current::before {
 
 .player.open.playing .player-art-wrap::after {
     opacity: 1;
-    animation: glow-breathe 7s ease-in-out infinite;
+    animation: glow-breathe 11s ease-in-out infinite;
 }
 
 .player.open.playing .player-art-wrap::before {
-    animation: art-ripple 4.2s ease-out infinite;
+    animation: art-ripple 7.6s ease-out infinite;
 }
 
 .player.open.playing .player-art {
-    animation: art-breathe 7s ease-in-out infinite;
+    animation: art-breathe 11s ease-in-out infinite;
 }
 
 @keyframes art-breathe {
@@ -4961,38 +4949,38 @@ body.is-playing .track-row.is-current::before {
 }
 
 .player.open.playing .eq span:nth-child(1) {
-    animation-duration: 1.15s;
-    animation-delay: -.15s;
+    animation-duration: 3.2s;
+    animation-delay: -.4s;
 }
 
 .player.open.playing .eq span:nth-child(2) {
-    animation-duration: 1.55s;
-    animation-delay: -.6s;
+    animation-duration: 4.1s;
+    animation-delay: -1.6s;
 }
 
 .player.open.playing .eq span:nth-child(3) {
-    animation-duration: 1.3s;
-    animation-delay: -.3s;
+    animation-duration: 3.6s;
+    animation-delay: -.9s;
 }
 
 .player.open.playing .eq span:nth-child(4) {
-    animation-duration: 1.7s;
-    animation-delay: -.8s;
+    animation-duration: 4.6s;
+    animation-delay: -2.2s;
 }
 
 .player.open.playing .eq span:nth-child(5) {
-    animation-duration: 1.4s;
-    animation-delay: -.45s;
+    animation-duration: 3.9s;
+    animation-delay: -1.2s;
 }
 
 .player.open.playing .eq span:nth-child(6) {
-    animation-duration: 1.6s;
-    animation-delay: -.7s;
+    animation-duration: 4.3s;
+    animation-delay: -1.9s;
 }
 
 .player.open.playing .eq span:nth-child(7) {
-    animation-duration: 1.25s;
-    animation-delay: -.35s;
+    animation-duration: 3.4s;
+    animation-delay: -.7s;
 }
 
 .focus-now-label .eq-bars {
