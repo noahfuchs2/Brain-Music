@@ -3506,7 +3506,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.12';
+const APP_VERSION = '2026.11.30.13';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3589,9 +3589,22 @@ function setupUpdater() {
         } catch (err) { /* noop */ }
     };
 
-    const requestUpdate = () => {
+    const requestUpdate = (version) => {
         if (!hadController) return;
         updatePending = true;
+
+        /* Steht noch der Startvorhang, ist ein Reload unsichtbar: dann sofort
+           auf die neue Fassung wechseln (einmal pro Version, per sessionStorage
+           abgesichert), statt auf einen Tipp zu warten. */
+        const booting = document.documentElement.classList.contains('is-booting');
+        let applied = '';
+        try { applied = sessionStorage.getItem('bm.update.applied') || ''; } catch (err) { /* privat */ }
+        if (version && booting && applied !== version) {
+            try { sessionStorage.setItem('bm.update.applied', version); } catch (err) { /* privat */ }
+            takeUpdate(true);
+            return;
+        }
+
         showUpdateReady();
         takeUpdate(false);
     };
@@ -3628,7 +3641,7 @@ function setupUpdater() {
     requestUpdateCheck = check;
 
     sw.addEventListener('message', (event) => {
-        if (event.data && event.data.type === 'bm:update') requestUpdate();
+        if (event.data && event.data.type === 'bm:update') requestUpdate(event.data.version);
     });
     sw.addEventListener('controllerchange', requestUpdate);
 
