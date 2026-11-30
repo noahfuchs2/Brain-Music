@@ -27,7 +27,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 | **Bibliothek** | Echtzeit-Suche, Favoriten- und Genre-Filter, Sortierung nach A–Z / BPM / Beliebtheit |
 | **Player** | Vollbild-Player mit Queue, Shuffle, Repeat (alle/einer), Lautstärke, Seek, Media-Session-Steuerung |
 | **Statistik** | Fokuszeit heute & Woche, Serie, Sessions, Ziel-Editor und direkt abspielbare Top-Titel |
-| **PWA** | Installierbar, Offline-Shell per Service Worker (`v18`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
+| **PWA** | Installierbar, Offline-Shell per Service Worker (`v19`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
 | **A11y** | Tastatursteuerung, ARIA-Rollen, Fokus-Ringe, `prefers-reduced-motion` |
 
 ## Tastatur
@@ -45,7 +45,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 index.html           App-Shell, persistente View-Container, Icon-Sprite, Player- & Fokus-Overlay
 styles.css           Konsolidiertes, GPU-schonendes Design-System (Tokens, Komponenten, Responsive, A11y)
 script.js            Daten, Playback-Engine, Timer, gecachter Router & Views
-sw.js                Service Worker v18 (App-Shell & Cover gecacht, Audio bleibt im Netz)
+sw.js                Service Worker v19 (App-Shell & Cover gecacht, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
 assets/covers/       Cover der kuratierten Sammlungen (900 × 900)
 assets/covers/thumbs/ Vorschaubilder für Listen & Karten (96 px, 200 px)
@@ -86,7 +86,7 @@ Start automatisch übernommen.
 
 ## Updates
 
-Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v18`) — ohne Datenverlust:
+Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v19`) — ohne Datenverlust:
 
 - **Netzwerk zuerst mit Timeout-Schutz:** Online lädt die App-Shell frisch vom Server; bei
   träger Verbindung greift nach 2,2 Sekunden sofort der lokale Cache.
@@ -100,14 +100,23 @@ Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v18
 
 Der Start läuft in drei nahtlosen Schritten, ohne weißen Blitz und ohne hartes Umschalten:
 
-1. **System-Splash:** `assets/splash/*` — exakte Bilder je Gerät **plus** vier generische
-   Fallbacks (iPhone/iPad, Hoch-/Querformat). Damit zeigt iOS auch auf neuen Geräten,
-   bei Display-Zoom, im Querformat und im iPad-Multitasking nie den weißen Standard-Splash.
+1. **System-Splash:** `assets/splash/*` — je Gerätegröße ein Bild in **Hoch- und
+   Querformat** (54 Links, jeder mit Breite, Höhe, Pixel-Ratio *und* Orientierung; fehlt
+   eines davon, ignoriert iOS das Bild still), dazu vier generische Fallbacks für
+   unbekannte Geräte und Display-Zoom. Ohne passendes Bild zeigt iOS Weiß.
 2. **Startvorhang:** deckendes `#0a0908` mit Inline-Styles ab dem allerersten Paint
    (unabhängig vom Stylesheet), Marke blendet weich ab Frame 0 ein.
 3. **Reveal:** frühestens nach 520 ms, spätestens nach 1,6 s, dann ein weicher
    380-ms-Opacity-Cross-Fade in die fertig gerenderte App (Service Worker wird erst
    danach im Idle registriert, damit der Start nicht ruckelt).
+
+## Start-Diagnose
+
+Unter **Statistik → Start-Diagnose** (aufklappbar) zeigt die App, was iOS beim Kaltstart sieht:
+Startmodus (Home-Screen-App oder Browser-Tab), Fenster- und Bildschirmgröße, Pixel-Ratio,
+Farbmodus, Anzahl der Startbilder und **welches Startbild zur aktuellen Media-Query passt**
+(„KEINES" erklärt einen weißen Splash), außerdem Cache- und Service-Worker-Version.
+Praktisch, wenn ein Startbild auf einem bestimmten Gerät nicht greift.
 
 ## Hinweise
 
