@@ -858,7 +858,7 @@ function setArt(el, src, { thumb = false } = {}) {
         return;
     }
     const two = thumbFor(src, 200);
-    el.innerHTML = `<img src="${esc(src)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" loading="eager" decoding="async">`;
+    el.innerHTML = `<img src="${esc(src)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" loading="eager" decoding="sync">`;
 }
 
 function updateSeekUI() {
@@ -1708,7 +1708,8 @@ function warmFullCover(src) {
 function warmCoverBitmaps() {
     if (pinnedCoverImages.length || typeof Image === 'undefined') return;
     for (const full of Object.values(COVERS)) {
-        for (const url of [thumbFor(full, 96), thumbFor(full, 200)]) {
+        for (const url of [thumbFor(full, 96), thumbFor(full, 200), full]) {
+            if (url === full) warmedFullCovers.add(full);
             const img = new Image();
             img.decoding = 'async';
             img.src = url;
@@ -1722,7 +1723,7 @@ const coverImg = (src, { card = false, sizes } = {}) => {
     const two = thumbFor(src, 200);
     if (card) {
         const width = sizes || '(max-width: 760px) 46vw, 320px';
-        return `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="${width}" alt="" loading="eager" decoding="async">`;
+        return `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="${width}" alt="" loading="eager" decoding="sync">`;
     }
     const one = thumbFor(src, 96);
     const width = sizes || '52px';
@@ -3613,7 +3614,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.1';
+const APP_VERSION = '2026.11.30.2';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3649,7 +3650,6 @@ function takeUpdate(manual = false) {
     }
     reloading = true;
     flushState();
-    try { sessionStorage.setItem('bm.booted', '1'); } catch (err) { /* noop */ }
     location.reload();
 }
 
@@ -3771,14 +3771,43 @@ function scheduleStudioWarmup() {
     }, 60);
 }
 
+function decodeActiveRouteAssets() {
+    const tasks = [];
+    if (document.fonts && typeof document.fonts.load === 'function') {
+        tasks.push(
+            document.fonts.load('400 15px Inter').catch(() => {}),
+            document.fonts.load('500 46px Inter').catch(() => {}),
+            document.fonts.load('600 15px Inter').catch(() => {}),
+            document.fonts.load('italic 400 36px "Instrument Serif"').catch(() => {}),
+            document.fonts.load('400 24px "Instrument Serif"').catch(() => {})
+        );
+        if (document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+            tasks.push(document.fonts.ready.catch(() => {}));
+        }
+    }
+
+    const activeView = viewEls[route.name];
+    if (activeView) {
+        const imgs = activeView.querySelectorAll('img');
+        imgs.forEach((img) => {
+            if (typeof img.decode === 'function') {
+                tasks.push(img.decode().catch(() => {}));
+            } else if (!img.complete) {
+                tasks.push(new Promise((resolve) => {
+                    img.addEventListener('load', resolve, { once: true });
+                    img.addEventListener('error', resolve, { once: true });
+                }));
+            }
+        });
+    }
+
+    if (!tasks.length) return Promise.resolve();
+    return Promise.all(tasks);
+}
+
 function revealStudio() {
     const root = document.documentElement;
     const veil = $('#bootVeil') || $('#bootIntro');
-    let wasBooted = false;
-    try {
-        wasBooted = sessionStorage.getItem('bm.booted') === '1';
-        sessionStorage.setItem('bm.booted', '1');
-    } catch (err) { /* privat */ }
 
     if (!veil || !root.classList.contains('is-booting')) {
         root.classList.remove('is-booting');
@@ -3787,47 +3816,34 @@ function revealStudio() {
         return;
     }
 
-    const bootedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
-    const minHoldMs = wasBooted ? 0 : 120;
+    let settled = false;
+    const startDissolve = () => {
+        if (settled) return;
+        settled = true;
 
-    const dissolve = () => {
-        const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : minHoldMs;
-        const wait = Math.max(0, minHoldMs - Math.max(0, now - bootedAt));
-        const run = () => {
-            const finishFrame = () => {
-                veil.classList.add('is-leaving');
+        const commitAndFade = () => {
+            veil.classList.add('is-leaving');
+            window.setTimeout(() => {
+                veil.remove();
+                root.classList.remove('is-booting');
                 scheduleStudioWarmup();
-                window.setTimeout(() => {
-                    veil.remove();
-                    root.classList.remove('is-booting');
-                }, 240);
-            };
-            if (typeof requestAnimationFrame === 'function') {
-                requestAnimationFrame(finishFrame);
-            } else {
-                finishFrame();
-            }
+            }, 210);
         };
-        if (wait > 4) window.setTimeout(run, wait);
-        else run();
+
+        /* Zwei aufeinanderfolgende rAFs garantieren, dass WebKit/Blink alle
+           Schriften & dekodierten Cover-Bitmaps hinter dem #0a0908-Vorhang
+           vollständig in GPU-Tiles gerastert hat, bevor der Fade startet. */
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(commitAndFade);
+            });
+        } else {
+            commitAndFade();
+        }
     };
 
-    if (document.fonts && typeof document.fonts.load === 'function') {
-        let settled = false;
-        const once = () => {
-            if (settled) return;
-            settled = true;
-            dissolve();
-        };
-        window.setTimeout(once, 110);
-        Promise.all([
-            document.fonts.load('400 15px Inter'),
-            document.fonts.load('600 15px Inter'),
-            document.fonts.load('italic 400 28px "Instrument Serif"')
-        ]).then(once, once);
-    } else {
-        dissolve();
-    }
+    window.setTimeout(startDissolve, 650);
+    decodeActiveRouteAssets().then(startDissolve, startDissolve);
 }
 
 function init() {

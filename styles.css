@@ -3,16 +3,12 @@
    Performance-optimized design system, layout & components
    ========================================================================== */
 
-@view-transition {
-    navigation: auto;
-}
-
-/* ---------- Lokale Schriften (0 Netzwerk-FOUT, 100% im SW-Cache) ---------- */
+/* ---------- Lokale Schriften (0 FOUT-Reflow dank font-display: block + Preload) ---------- */
 @font-face {
     font-family: "Inter";
     font-style: normal;
     font-weight: 100 900;
-    font-display: swap;
+    font-display: block;
     src: url("assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -21,7 +17,7 @@
     font-family: "Inter";
     font-style: normal;
     font-weight: 100 900;
-    font-display: swap;
+    font-display: block;
     src: url("assets/fonts/inter-latin-ext-wght-normal.woff2") format("woff2");
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -30,7 +26,7 @@
     font-family: "Instrument Serif";
     font-style: normal;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url("assets/fonts/instrument-serif-latin-400-normal.woff2") format("woff2");
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -39,7 +35,7 @@
     font-family: "Instrument Serif";
     font-style: normal;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url("assets/fonts/instrument-serif-latin-ext-400-normal.woff2") format("woff2");
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -48,7 +44,7 @@
     font-family: "Instrument Serif";
     font-style: italic;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url("assets/fonts/instrument-serif-latin-400-italic.woff2") format("woff2");
     unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
@@ -57,7 +53,7 @@
     font-family: "Instrument Serif";
     font-style: italic;
     font-weight: 400;
-    font-display: swap;
+    font-display: block;
     src: url("assets/fonts/instrument-serif-latin-ext-400-italic.woff2") format("woff2");
     unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
@@ -100,23 +96,33 @@
     color-scheme: dark;
 }
 
-/* ---------- Flackerfreier Studio-Startschleier (reines SVG, 0 Canvas/GPU-Stall) ---------- */
+/* ---------- Flackerfreier Studio-Startschleier ----------
+   - Reines #0a0908 (0 Pixel Differenz zu iOS-Splash & Theme-Color)
+   - -120px Overscan rundum deckt iOS Safe-Area/Tabbar lückenlos ab
+   - Ab Frame 0 fester GPU-Layer (translate3d(0,0,0)), kein Layer-Realloc beim Fade
+   - Kein kurzes Logo-Aufblitzen: Marke blendet erst nach 650 ms bei langsamem Kaltstart ein */
 .boot-veil {
     position: fixed;
-    inset: 0;
-    z-index: 9999;
+    top: -120px;
+    right: -120px;
+    bottom: -120px;
+    left: -120px;
+    z-index: 2147483647;
     display: grid;
     place-items: center;
-    background:
-        radial-gradient(46% 38% at 50% 46%, rgba(255, 174, 84, .09), transparent 70%),
-        #0a0908;
+    background-color: #0a0908;
     opacity: 1;
     pointer-events: auto;
     touch-action: none;
     overscroll-behavior: none;
     -webkit-user-select: none;
     user-select: none;
-    transition: opacity .22s cubic-bezier(.22, 1, .36, 1);
+    -webkit-transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0);
+    -webkit-backface-visibility: hidden;
+    backface-visibility: hidden;
+    will-change: opacity;
+    transition: opacity .18s cubic-bezier(.22, 1, .36, 1);
 }
 
 .boot-veil.is-leaving {
@@ -129,12 +135,30 @@ html:not(.is-booting) .boot-veil:not(.is-leaving) {
     display: none;
 }
 
+html.is-booting .app *,
+html.is-booting .tabbar *,
+html.is-booting .mini * {
+    transition: none !important;
+}
+
 .boot-stage {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 14px;
     text-align: center;
+    opacity: 0;
+    animation: boot-stage-in .35s ease .65s forwards;
+}
+
+.boot-veil.is-leaving .boot-stage {
+    animation-play-state: paused;
+}
+
+@keyframes boot-stage-in {
+    to {
+        opacity: 1;
+    }
 }
 
 .boot-mark {

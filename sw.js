@@ -1,20 +1,20 @@
 /* Brain Music — Focus Studio
-   Service Worker v15:
+   Service Worker v16:
    - App-Shell in < 1 ms aus memoiertem Cache liefern (0 weißer Lade-Flash)
    - Navigation Preload aktiv für Kaltstarts ohne Cache
    - Verzögerte, atomare Hintergrund-Revalidierung ohne Start-I/O-Konkurrenz
    - Audio-Streams niemals abfangen (Range-Requests/Seeking)
 */
 
-const VERSION = 'brain-music-v15';
+const VERSION = 'brain-music-v16';
 let cacheRef = null;
 const getCache = () => cacheRef || (cacheRef = caches.open(VERSION));
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=15',
-    './script.js?v=15',
+    './styles.css?v=16',
+    './script.js?v=16',
     './manifest.json',
     './assets/fonts/inter-latin-wght-normal.woff2',
     './assets/fonts/inter-latin-ext-wght-normal.woff2',
