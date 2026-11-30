@@ -39,6 +39,7 @@
         "music",
         "lifestyle"
     ],
-    "start_url": "./",
-    "scope": "./"
+    "start_url": "./?app=24",
+    "scope": "./",
+    "id": "./?app=24"
 }

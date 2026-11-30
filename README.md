@@ -27,7 +27,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 | **Bibliothek** | Echtzeit-Suche, Favoriten- und Genre-Filter, Sortierung nach A–Z / BPM / Beliebtheit |
 | **Player** | Vollbild-Player mit Queue, Shuffle, Repeat (alle/einer), Lautstärke, Seek, Media-Session-Steuerung |
 | **Statistik** | Fokuszeit heute & Woche, Serie, Sessions, Ziel-Editor und direkt abspielbare Top-Titel |
-| **PWA** | Installierbar, Offline-Shell per Service Worker (`v23`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
+| **PWA** | Installierbar, Offline-Shell per Service Worker (`v24`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
 | **A11y** | Tastatursteuerung, ARIA-Rollen, Fokus-Ringe, `prefers-reduced-motion` |
 
 ## Tastatur
@@ -45,7 +45,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 index.html           App-Shell, persistente View-Container, Icon-Sprite, Player- & Fokus-Overlay
 styles.css           Konsolidiertes, GPU-schonendes Design-System (Tokens, Komponenten, Responsive, A11y)
 script.js            Daten, Playback-Engine, Timer, gecachter Router & Views
-sw.js                Service Worker v23 (App-Shell & Cover gecacht, Audio bleibt im Netz)
+sw.js                Service Worker v24 (App-Shell & Cover gecacht, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
 assets/covers/       Cover der kuratierten Sammlungen (900 × 900)
 assets/covers/thumbs/ Vorschaubilder für Listen & Karten (96 px, 200 px)
@@ -86,7 +86,7 @@ Start automatisch übernommen.
 
 ## Updates
 
-Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v23`) — ohne Datenverlust:
+Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v24`) — ohne Datenverlust:
 
 - **Netzwerk zuerst mit Timeout-Schutz:** Online lädt die App-Shell frisch vom Server; bei
   träger Verbindung greift nach 2,2 Sekunden sofort der lokale Cache.
@@ -111,7 +111,10 @@ Der Start läuft in drei nahtlosen Schritten, ohne weißen Blitz und ohne hartes
 
 > **iOS liest die Startbilder nur beim Hinzufügen zum Home-Bildschirm.** Nach jeder
 > Änderung an `assets/splash/` oder an den Links muss das Icon entfernt und neu
-> hinzugefügt werden — ein Neuladen der Seite genügt nicht. Vorher in der App
+> hinzugefügt werden — ein Neuladen der Seite genügt nicht. Zusätzlich trägt das
+> Manifest eine versionsgebundene Identität (`id`/`start_url` mit `?app=`), damit
+> iOS eine bestehende Installation nicht mit ihrer alten Startbild-Entscheidung
+> wiederverwendet. Vorher in der App
 > **Statistik → Sicherung → Sicherung erstellen** (Text kopieren), nach dem
 > Neu-Hinzufügen wieder einspielen; iOS löscht beim Entfernen alle Web-Daten.
 3. **Reveal:** frühestens nach 520 ms, spätestens nach 1,6 s, dann ein weicher
