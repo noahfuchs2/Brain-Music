@@ -1,17 +1,20 @@
 /* Brain Music — Focus Studio
-   Service Worker: App-Shell in <1 ms aus memoiertem Cache liefern (0 weißer Lade-Flash auf iOS),
-   im Hintergrund revalidieren und Audio-Streams nie abfangen.
+   Service Worker v15:
+   - App-Shell in < 1 ms aus memoiertem Cache liefern (0 weißer Lade-Flash)
+   - Navigation Preload aktiv für Kaltstarts ohne Cache
+   - Verzögerte, atomare Hintergrund-Revalidierung ohne Start-I/O-Konkurrenz
+   - Audio-Streams niemals abfangen (Range-Requests/Seeking)
 */
 
-const VERSION = 'brain-music-v14';
+const VERSION = 'brain-music-v15';
 let cacheRef = null;
 const getCache = () => cacheRef || (cacheRef = caches.open(VERSION));
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=14',
-    './script.js?v=14',
+    './styles.css?v=15',
+    './script.js?v=15',
     './manifest.json',
     './assets/fonts/inter-latin-wght-normal.woff2',
     './assets/fonts/inter-latin-ext-wght-normal.woff2',
@@ -28,12 +31,6 @@ const SHELL = [
 ];
 
 const MEDIA = [
-    './assets/covers/deep-work.jpg',
-    './assets/covers/lofi-sessions.jpg',
-    './assets/covers/ambient-space.jpg',
-    './assets/covers/night-drive.jpg',
-    './assets/covers/creative-flow.jpg',
-    './assets/covers/coding-focus.jpg',
     './assets/covers/thumbs/deep-work-96.jpg',
     './assets/covers/thumbs/deep-work-200@2x.jpg',
     './assets/covers/thumbs/lofi-sessions-96.jpg',
@@ -45,7 +42,13 @@ const MEDIA = [
     './assets/covers/thumbs/creative-flow-96.jpg',
     './assets/covers/thumbs/creative-flow-200@2x.jpg',
     './assets/covers/thumbs/coding-focus-96.jpg',
-    './assets/covers/thumbs/coding-focus-200@2x.jpg'
+    './assets/covers/thumbs/coding-focus-200@2x.jpg',
+    './assets/covers/deep-work.jpg',
+    './assets/covers/lofi-sessions.jpg',
+    './assets/covers/ambient-space.jpg',
+    './assets/covers/night-drive.jpg',
+    './assets/covers/creative-flow.jpg',
+    './assets/covers/coding-focus.jpg'
 ];
 
 const notifyClients = async () => {
@@ -68,6 +71,9 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
     event.waitUntil((async () => {
+        if (self.registration && self.registration.navigationPreload) {
+            await self.registration.navigationPreload.enable().catch(() => {});
+        }
         const keys = await caches.keys();
         const oldKeys = keys.filter((key) => key !== VERSION);
         await Promise.all(oldKeys.map((key) => caches.delete(key)));
@@ -79,29 +85,41 @@ self.addEventListener('activate', (event) => {
 
 const isShell = (url) => /\.(?:html|css|js|json)$/i.test(url.pathname) || url.pathname.endsWith('/');
 
-async function revalidateShell(request, cacheKey, prevResponse) {
+async function ensureLinkedAssetsCached(htmlText, cache) {
+    const matches = htmlText.matchAll(/(?:href|src)=["']([^"']+\.(?:js|css)(?:\?[^"']*)?)["']/gi);
+    const urls = [];
+    for (const m of matches) {
+        if (m[1] && !/^https?:/i.test(m[1])) urls.push(m[1]);
+    }
+    await Promise.all(urls.map(async (rel) => {
+        const reqUrl = rel.startsWith('./') || rel.startsWith('/') ? rel : `./${rel}`;
+        const existing = await cache.match(reqUrl, { ignoreVary: true });
+        if (existing) return;
+        const res = await fetch(reqUrl, { cache: 'no-cache' }).catch(() => null);
+        if (res && res.ok) await cache.put(reqUrl, res);
+    }));
+}
+
+async function revalidateShell(requestUrl, isNavigate, cacheKey, prevResponse) {
     try {
-        const fresh = await fetch(request.url, { cache: 'no-cache' });
+        const fresh = await fetch(requestUrl, { cache: 'no-cache' });
         if (!fresh || !fresh.ok) return fresh;
-        const freshCloneForCompare = fresh.clone();
-        const freshCloneForCache = fresh.clone();
         const cache = await getCache();
 
         let changed = false;
-        if (prevResponse && request.mode === 'navigate') {
-            try {
-                const [oldText, newText] = await Promise.all([
-                    prevResponse.text(),
-                    freshCloneForCompare.text()
-                ]);
-                changed = oldText !== newText;
-            } catch (err) {
-                changed = false;
+        if (isNavigate) {
+            const newText = await fresh.clone().text().catch(() => '');
+            if (newText) {
+                await ensureLinkedAssetsCached(newText, cache);
+                if (prevResponse) {
+                    const oldText = await prevResponse.text().catch(() => '');
+                    changed = Boolean(oldText && oldText !== newText);
+                }
             }
         }
 
-        await cache.put(cacheKey, freshCloneForCache);
-        if (request.mode === 'navigate') {
+        await cache.put(cacheKey, fresh.clone());
+        if (isNavigate) {
             await cache.put('./', fresh.clone()).catch(() => {});
         }
         if (changed) {
@@ -111,6 +129,19 @@ async function revalidateShell(request, cacheKey, prevResponse) {
     } catch (err) {
         return null;
     }
+}
+
+let lastNavRevalidateAt = 0;
+
+function deferredRevalidate(requestUrl, isNavigate, cacheKey, prevResponse) {
+    const now = Date.now();
+    if (isNavigate && now - lastNavRevalidateAt < 15000) return Promise.resolve();
+    if (isNavigate) lastNavRevalidateAt = now;
+    return new Promise((resolve) => {
+        setTimeout(() => {
+            revalidateShell(requestUrl, isNavigate, cacheKey, prevResponse).then(resolve, () => resolve());
+        }, 2200);
+    });
 }
 
 self.addEventListener('fetch', (event) => {
@@ -135,20 +166,37 @@ self.addEventListener('fetch', (event) => {
 
     if (url.origin !== location.origin) return;
 
-    if (request.mode === 'navigate' || isShell(url)) {
-        const cacheKey = request.mode === 'navigate' ? './index.html' : request;
+    const isNav = request.mode === 'navigate';
+    if (isNav || isShell(url)) {
+        const cacheKey = isNav ? './index.html' : request;
         event.respondWith((async () => {
             const cache = await getCache();
             const cached = (await cache.match(cacheKey, { ignoreVary: true })) ||
-                (request.mode === 'navigate' ? await cache.match('./', { ignoreVary: true, ignoreSearch: true }) : null);
+                (isNav ? await cache.match('./', { ignoreVary: true, ignoreSearch: true }) : null);
 
             if (cached) {
-                const cachedCopy = request.mode === 'navigate' ? cached.clone() : null;
-                event.waitUntil(revalidateShell(request, cacheKey, cachedCopy));
+                if (isNav) {
+                    const cachedCopy = cached.clone();
+                    event.waitUntil(deferredRevalidate(request.url, true, cacheKey, cachedCopy));
+                }
                 return cached;
             }
 
-            const fresh = await revalidateShell(request, cacheKey, null);
+            if (isNav && event.preloadResponse) {
+                try {
+                    const preloaded = await event.preloadResponse;
+                    if (preloaded && preloaded.ok) {
+                        event.waitUntil((async () => {
+                            const c = await getCache();
+                            await c.put('./index.html', preloaded.clone()).catch(() => {});
+                            await c.put('./', preloaded.clone()).catch(() => {});
+                        })());
+                        return preloaded;
+                    }
+                } catch (err) { /* Fallback unten */ }
+            }
+
+            const fresh = await revalidateShell(request.url, isNav, cacheKey, null);
             return fresh || Response.error();
         })());
         return;

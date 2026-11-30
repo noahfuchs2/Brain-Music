@@ -858,7 +858,7 @@ function setArt(el, src, { thumb = false } = {}) {
         return;
     }
     const two = thumbFor(src, 200);
-    el.innerHTML = `<img src="${esc(src)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" loading="eager" decoding="sync">`;
+    el.innerHTML = `<img src="${esc(src)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="380px" alt="" loading="eager" decoding="async">`;
 }
 
 function updateSeekUI() {
@@ -1660,35 +1660,61 @@ function openMenu(anchor, items) {
    -------------------------------------------------------------------------- */
 const route = { name: 'home', param: null };
 const contexts = Object.create(null);
+const BACK_META = {
+    home: { href: '#/', label: 'Fokus' },
+    collections: { href: '#/collections', label: 'Sammlungen' },
+    library: { href: '#/library', label: 'Bibliothek' },
+    stats: { href: '#/stats', label: 'Statistik' }
+};
+let lastPrimaryRoute = 'collections';
+let detailOriginRoute = 'collections';
 
-function navigate(hash) {
+function navigate(hash, { smoothTop = false } = {}) {
     const target = hash || '#/';
     if (location.hash === target) {
         const changed = renderRoute(false, false);
-        if (!changed) window.scrollTo(0, 0);
+        if (!changed) {
+            if (smoothTop && typeof window.scrollTo === 'function') {
+                try {
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                } catch (err) {
+                    window.scrollTo(0, 0);
+                }
+            } else {
+                window.scrollTo(0, 0);
+            }
+        }
         return;
     }
     history.pushState(null, '', target);
     renderRoute(false, false);
 }
 
-/* Gepinnte Image-Referenzen verhindern, dass iOS WebKit dekodierte Cover-Bitmaps
-   aus dem MemoryCache wirft, während #view-collections oder #view-detail [hidden] ist. */
+/* Gepinnte Thumbnail-Referenzen halten die kleinen Cover-Vorschaubilder (~40 KB gesamt)
+   asynchron dekodiert im WebKit-MemoryCache, ohne den Main-Thread beim Start zu blockieren. */
 const pinnedCoverImages = [];
+const warmedFullCovers = new Set();
+
+function warmFullCover(src) {
+    if (!src || warmedFullCovers.has(src) || typeof Image === 'undefined') return;
+    warmedFullCovers.add(src);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = src;
+    if (typeof img.decode === 'function') img.decode().catch(() => {});
+    pinnedCoverImages.push(img);
+}
+
 function warmCoverBitmaps() {
     if (pinnedCoverImages.length || typeof Image === 'undefined') return;
-    const urls = [];
     for (const full of Object.values(COVERS)) {
-        urls.push(thumbFor(full, 96), thumbFor(full, 200), full);
-    }
-    for (const url of urls) {
-        const img = new Image();
-        img.decoding = 'sync';
-        img.src = url;
-        if (typeof img.decode === 'function') {
-            img.decode().catch(() => {});
+        for (const url of [thumbFor(full, 96), thumbFor(full, 200)]) {
+            const img = new Image();
+            img.decoding = 'async';
+            img.src = url;
+            if (typeof img.decode === 'function') img.decode().catch(() => {});
+            pinnedCoverImages.push(img);
         }
-        pinnedCoverImages.push(img);
     }
 }
 
@@ -1696,11 +1722,11 @@ const coverImg = (src, { card = false, sizes } = {}) => {
     const two = thumbFor(src, 200);
     if (card) {
         const width = sizes || '(max-width: 760px) 46vw, 320px';
-        return `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="${width}" alt="" loading="eager" decoding="sync">`;
+        return `<img src="${esc(two)}" srcset="${esc(two)} 200w, ${esc(src)} 900w" sizes="${width}" alt="" loading="eager" decoding="async">`;
     }
     const one = thumbFor(src, 96);
     const width = sizes || '52px';
-    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt="" loading="eager" decoding="sync">`;
+    return `<img src="${esc(one)}" srcset="${esc(one)} 96w, ${esc(two)} 200w" sizes="${width}" alt="" loading="eager" decoding="async">`;
 };
 
 function playlistCover(pl, card = false) {
@@ -2246,17 +2272,28 @@ function renderStats() {
 }
 
 /* ---------- Detail ---------- */
+function syncDetailBackLink() {
+    const backEl = viewEls.detail ? viewEls.detail.querySelector('.detail-back') : null;
+    if (!backEl) return;
+    const meta = BACK_META[lastPrimaryRoute] || BACK_META.collections;
+    backEl.setAttribute('href', meta.href);
+    backEl.innerHTML = `${icon('i-arrow-left')} ${esc(meta.label)}`;
+}
+
 function renderDetail(type, id) {
+    const backMeta = BACK_META[lastPrimaryRoute] || BACK_META.collections;
+    detailOriginRoute = lastPrimaryRoute;
     if (type === 'mix') {
         const mix = resolveMix(id);
         if (!mix) return renderNotFound();
+        if (id !== 'favorites' && mix.cover) warmFullCover(mix.cover);
         const ids = mix.tracks;
         const heroArt = id === 'favorites'
             ? favoritesArt()
             : coverImg(mix.cover, { card: true, sizes: 'min(300px, 60vw)' });
 
         viewEls.detail.innerHTML = `
-            <a class="detail-back" href="#/collections">${icon('i-arrow-left')} Sammlungen</a>
+            <a class="detail-back" href="${backMeta.href}">${icon('i-arrow-left')} ${esc(backMeta.label)}</a>
             <div class="detail-hero">
                 <div class="detail-cover">${heroArt}</div>
                 <div class="detail-info">
@@ -2291,7 +2328,7 @@ function renderDetail(type, id) {
             : '';
 
         viewEls.detail.innerHTML = `
-            <a class="detail-back" href="#/collections">${icon('i-arrow-left')} Sammlungen</a>
+            <a class="detail-back" href="${backMeta.href}">${icon('i-arrow-left')} ${esc(backMeta.label)}</a>
             <div class="detail-hero">
                 <div class="detail-cover">${playlistCover(pl, true)}</div>
                 <div class="detail-info">
@@ -2344,13 +2381,31 @@ function parseHash() {
 const TAB_ORDER = { home: 0, collections: 1, library: 2, stats: 3 };
 let activeRouteAnim = null;
 
+function prewarmTab(name) {
+    if (!name || !(name in TAB_ORDER) || !dirtyViews.has(name) || !viewEls[name]) return;
+    if (name === 'home') renderHome();
+    else if (name === 'collections') renderCollections();
+    else if (name === 'library') renderLibrary();
+    else if (name === 'stats') renderStats();
+    dirtyViews.delete(name);
+    syncPlayer();
+    updateStatsSurfaces();
+}
+
 function prewarmDetailHref(href) {
     if (!href || !viewEls.detail || route.name === 'detail') return;
     const raw = href.replace(/^#/, '');
     const parts = raw.split('/').filter(Boolean);
     if ((parts[0] !== 'mix' && parts[0] !== 'playlist') || !parts[1]) return;
+    if (route.name in BACK_META) lastPrimaryRoute = route.name;
     const key = `detail:${parts[0]}:${parts[1]}`;
-    if (detailRenderedKey === key && !dirtyViews.has('detail') && viewEls.detail.childElementCount > 0) return;
+    if (detailRenderedKey === key && !dirtyViews.has('detail') && viewEls.detail.childElementCount > 0) {
+        if (detailOriginRoute !== lastPrimaryRoute) {
+            detailOriginRoute = lastPrimaryRoute;
+            syncDetailBackLink();
+        }
+        return;
+    }
     renderDetail(parts[0], parts[1]);
     detailRenderedKey = key;
     dirtyViews.delete('detail');
@@ -2366,38 +2421,31 @@ function animateRouteGlide(targetEl, prevName, nextName) {
 
     let dx = 0;
     if (nextName === 'detail') {
-        dx = 14;
+        dx = 12;
     } else if (prevName === 'detail') {
-        dx = -14;
+        dx = -12;
     } else if (prevName in TAB_ORDER && nextName in TAB_ORDER && prevName !== nextName) {
-        dx = TAB_ORDER[nextName] > TAB_ORDER[prevName] ? 9 : -9;
+        dx = TAB_ORDER[nextName] > TAB_ORDER[prevName] ? 7 : -7;
     }
 
     const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 
-    /* Wichtig für iOS WebKit: opacity bleibt IMMER 1 (niemals opacity: 0!),
-       damit CoreAnimation sofort auf Frame 0 alle Tiles hinter backdrop-filter rasterisiert. */
-    if (!reduceMotion && dx !== 0 && typeof targetEl.animate === 'function') {
+    /* Wichtig für iOS WebKit: opacity bleibt IMMER 1 (niemals opacity: 0!).
+       Für lange Listen (Bibliothek) animieren wir nur den sichtbaren Kopfbereich statt
+       eines 5.000px großen GPU-Layers -> 0 ms Textur-Upload, 120 Hz flüssig. */
+    const animNode = nextName === 'library' ? (targetEl.querySelector('.view-head') || targetEl) : targetEl;
+    if (!reduceMotion && dx !== 0 && typeof animNode.animate === 'function') {
         try {
-            activeRouteAnim = targetEl.animate(
+            activeRouteAnim = animNode.animate(
                 [
                     { transform: `translate3d(${dx}px, 0, 0)` },
                     { transform: 'translate3d(0, 0, 0)' }
                 ],
-                { duration: 185, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' }
+                { duration: 155, easing: 'cubic-bezier(0.32, 0.72, 0, 1)', fill: 'none' }
             );
             activeRouteAnim.onfinish = () => { activeRouteAnim = null; };
             return;
         } catch (err) { /* Fallback unten */ }
-    }
-
-    if (typeof requestAnimationFrame === 'function') {
-        targetEl.style.webkitTransform = 'translateZ(0)';
-        targetEl.style.transform = 'translateZ(0)';
-        requestAnimationFrame(() => {
-            targetEl.style.webkitTransform = '';
-            targetEl.style.transform = '';
-        });
     }
 }
 
@@ -2416,6 +2464,9 @@ function renderRoute(keepPosition = false, force = false) {
     const savedScroll = Math.max(0, window.scrollY || 0);
     if (hadInitialRoute && prevName !== 'detail') {
         scrollPositions[prevName] = savedScroll;
+        if (parsed.name === 'detail' && prevName in BACK_META) {
+            lastPrimaryRoute = prevName;
+        }
     }
 
     route.name = parsed.name;
@@ -2432,6 +2483,9 @@ function renderRoute(keepPosition = false, force = false) {
             detailRenderedKey = nextKey;
             dirtyViews.delete('detail');
             didRender = true;
+        } else if (detailOriginRoute !== lastPrimaryRoute) {
+            detailOriginRoute = lastPrimaryRoute;
+            syncDetailBackLink();
         }
     } else if (force || isEmpty || dirtyViews.has(route.name)) {
         if (route.name === 'home') renderHome();
@@ -2462,40 +2516,20 @@ function renderRoute(keepPosition = false, force = false) {
         targetScroll = scrollPositions[route.name] || 0;
     }
 
-    /* iOS-Scroll-Sync: Momentum-Stop nur ausführen, wenn tatsächlich gescrollt werden muss */
-    const rootEl = document.documentElement;
-    const lockOpen = rootEl.classList.contains('overlay-open');
-    const needsScrollReset = !keepPosition && Math.abs(savedScroll - targetScroll) > 1;
-
-    if (needsScrollReset && !lockOpen && savedScroll > 0) {
-        rootEl.style.overflow = 'hidden';
-    }
-    const maxScroll = Math.max(0, rootEl.scrollHeight - window.innerHeight);
-    const clampedScroll = Math.min(targetScroll, maxScroll);
-    if (Math.abs(savedScroll - clampedScroll) > 0 || targetScroll === 0) {
-        window.scrollTo(0, clampedScroll);
-        rootEl.scrollTop = clampedScroll;
-        if (document.body) document.body.scrollTop = clampedScroll;
-    }
-    if (needsScrollReset && !lockOpen && savedScroll > 0) {
-        rootEl.style.overflow = '';
+    /* Direkter Scroll-Wechsel ohne scrollHeight-Reflow-Thrashing */
+    if (!keepPosition && (Math.abs(savedScroll - targetScroll) > 0 || targetScroll === 0)) {
+        window.scrollTo(0, targetScroll);
     }
 
     if (hadInitialRoute && !keepPosition) {
         animateRouteGlide(targetEl, prevName, route.name);
-    } else if (targetEl && typeof requestAnimationFrame === 'function') {
-        targetEl.style.webkitTransform = 'translateZ(0)';
-        targetEl.style.transform = 'translateZ(0)';
-        requestAnimationFrame(() => {
-            targetEl.style.webkitTransform = '';
-            targetEl.style.transform = '';
-        });
     }
     return true;
 }
 
 function updateNav(overrideName) {
-    const navName = overrideName || (route.name === 'detail' ? 'collections' : route.name);
+    const fallbackTab = lastPrimaryRoute in TAB_ORDER ? lastPrimaryRoute : 'collections';
+    const navName = overrideName || (route.name === 'detail' ? fallbackTab : route.name);
     navLinks.forEach((el) => {
         el.classList.toggle('active', el.dataset.nav === navName);
     });
@@ -2512,8 +2546,13 @@ function syncScrollLock() {
     document.body.classList.toggle('no-scroll', anyOpen);
 }
 
+let playerClosingTimer = 0;
+
 function openPlayer() {
     if (!currentTrack()) return;
+    clearTimeout(playerClosingTimer);
+    playerEl.style.transform = '';
+    playerEl.classList.remove('is-closing', 'is-dragging');
     playerEl.classList.add('open');
     playerEl.setAttribute('aria-hidden', 'false');
     syncScrollLock();
@@ -2523,9 +2562,15 @@ function openPlayer() {
 
 function closePlayer() {
     if (!playerEl.classList.contains('open')) return;
-    playerEl.classList.remove('open', 'show-queue');
+    clearTimeout(playerClosingTimer);
+    playerEl.style.transform = '';
+    playerEl.classList.add('is-closing');
+    playerEl.classList.remove('open', 'show-queue', 'is-dragging');
     playerEl.setAttribute('aria-hidden', 'true');
     syncScrollLock();
+    playerClosingTimer = window.setTimeout(() => {
+        playerEl.classList.remove('is-closing');
+    }, 340);
 }
 
 let renderedQueueIds = '';
@@ -3177,17 +3222,18 @@ document.addEventListener('click', (event) => {
     if (navA && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && navA.target !== '_blank') {
         event.preventDefault();
         const href = navA.getAttribute('href') || '#/';
-        if (lastFastNavAt && Date.now() - lastFastNavAt < 500 && lastFastNavHref === href) {
+        if (fastNavConsumedEl && navA === fastNavConsumedEl) {
+            fastNavConsumedEl = null;
             return;
         }
-        if (navA.classList.contains('detail-back')) {
-            scrollPositions.collections = 0;
-        } else if (navA.dataset.nav && navA.dataset.nav === route.name) {
+        fastNavConsumedEl = null;
+        const sameActiveTab = !!(navA.dataset.nav && navA.dataset.nav === route.name);
+        if (sameActiveTab) {
             scrollPositions[navA.dataset.nav] = 0;
         }
         closePlayer();
         closeOverlays();
-        navigate(href);
+        navigate(href, { smoothTop: sameActiveTab });
         return;
     }
 
@@ -3196,11 +3242,11 @@ document.addEventListener('click', (event) => {
     }
 });
 
-/* Native-iOS-Gefühl:
+/* Native-App-Reaktivität:
    1) Tabbar & Sidebar reagieren bereits bei pointerdown (0 ms statt ~90 ms Warten auf pointerup/click).
-   2) Berührung einer Sammlungs-/Mood-Karte rendert die Detail-Ansicht sofort im Hintergrund vor. */
-let lastFastNavHref = '';
-let lastFastNavAt = 0;
+   2) Hover/Berührung wärmt Tabs & Detail-Ansicht im Hintergrund vor. */
+let fastNavConsumedEl = null;
+let fastNavResetTimer = 0;
 
 document.addEventListener('pointerdown', (event) => {
     if (event.button && event.button !== 0) return;
@@ -3209,16 +3255,20 @@ document.addEventListener('pointerdown', (event) => {
     const tabLink = event.target.closest('.tabbar a[data-nav], .sidebar a[data-nav], .sidebar a.brand');
     if (tabLink) {
         const href = tabLink.getAttribute('href') || '#/';
-        if (tabLink.dataset.nav && tabLink.dataset.nav === route.name) {
+        const sameActiveTab = !!(tabLink.dataset.nav && tabLink.dataset.nav === route.name);
+        if (sameActiveTab) {
             scrollPositions[tabLink.dataset.nav] = 0;
         }
-        lastFastNavHref = href;
-        lastFastNavAt = Date.now();
+        fastNavConsumedEl = tabLink;
+        clearTimeout(fastNavResetTimer);
+        fastNavResetTimer = window.setTimeout(() => { fastNavConsumedEl = null; }, 800);
         closePlayer();
         closeOverlays();
-        navigate(href);
+        navigate(href, { smoothTop: sameActiveTab });
         return;
     }
+
+    fastNavConsumedEl = null;
 
     if (event.target.closest('[data-action]')) return;
     let cardLink = event.target.closest('a[href^="#/mix/"], a[href^="#/playlist/"]');
@@ -3231,7 +3281,19 @@ document.addEventListener('pointerdown', (event) => {
     }
 }, { passive: true });
 
-/* Links-Rand-Wischgeste (Edge-Swipe-Back) für Detail -> Sammlungen
+document.addEventListener('pointerover', (event) => {
+    const tabLink = event.target.closest('a[data-nav]');
+    if (tabLink && tabLink.dataset.nav) {
+        prewarmTab(tabLink.dataset.nav);
+        return;
+    }
+    const cardLink = event.target.closest('a[href^="#/mix/"], a[href^="#/playlist/"]');
+    if (cardLink) {
+        prewarmDetailHref(cardLink.getAttribute('href'));
+    }
+}, { passive: true });
+
+/* Links-Rand-Wischgeste (Edge-Swipe-Back) für Detail -> vorheriger Tab
    (funktioniert damit auch in der iOS Home-Screen-PWA, wo Safari-Swipe deaktiviert ist) */
 let edgeSwipe = null;
 window.addEventListener('touchstart', (event) => {
@@ -3244,7 +3306,7 @@ window.addEventListener('touchstart', (event) => {
         return;
     }
     const t = event.touches[0];
-    if (t.clientX <= 26) {
+    if (t.clientX <= 28) {
         edgeSwipe = { x: t.clientX, y: t.clientY, t: Date.now() };
     } else {
         edgeSwipe = null;
@@ -3261,11 +3323,107 @@ window.addEventListener('touchend', (event) => {
     const dy = Math.abs(t.clientY - edgeSwipe.y);
     const dt = Date.now() - edgeSwipe.t;
     edgeSwipe = null;
-    if (dx >= 68 && dy <= dx * 0.6 && dt < 700) {
-        scrollPositions.collections = 0;
-        navigate('#/collections');
+    if (dx >= 64 && dy <= dx * 0.65 && dt < 700) {
+        const backMeta = BACK_META[lastPrimaryRoute] || BACK_META.collections;
+        navigate(backMeta.href);
     }
 }, { passive: true });
+
+/* Native Sheet-Wischgeste auf dem Vollbild-Player (Swipe-Down zum Schließen + Cover-Swipe für Vor/Zurück) */
+function initPlayerGestures() {
+    if (!playerEl) return;
+    let gesture = null;
+    let dragRaf = 0;
+
+    playerEl.addEventListener('touchstart', (event) => {
+        if (!playerEl.classList.contains('open') || event.touches.length !== 1) {
+            gesture = null;
+            return;
+        }
+        if (event.target.closest('.seek, input[type="range"]')) {
+            gesture = null;
+            return;
+        }
+        const qList = event.target.closest('.queue-list');
+        if (qList && qList.scrollTop > 2) {
+            gesture = null;
+            return;
+        }
+        const t = event.touches[0];
+        gesture = {
+            startX: t.clientX,
+            startY: t.clientY,
+            lastY: t.clientY,
+            startAt: Date.now(),
+            onArt: !!event.target.closest('.player-art-wrap'),
+            mode: ''
+        };
+    }, { passive: true });
+
+    playerEl.addEventListener('touchmove', (event) => {
+        if (!gesture || event.touches.length !== 1) return;
+        const t = event.touches[0];
+        const dx = t.clientX - gesture.startX;
+        const dy = t.clientY - gesture.startY;
+        gesture.lastY = t.clientY;
+
+        if (!gesture.mode) {
+            if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+            if (dy > 0 && dy > Math.abs(dx) * 1.15 && !playerEl.classList.contains('show-queue')) {
+                gesture.mode = 'sheet';
+                playerEl.classList.add('is-dragging');
+            } else if (gesture.onArt && Math.abs(dx) > Math.abs(dy) * 1.35) {
+                gesture.mode = 'art';
+            } else {
+                gesture.mode = 'ignore';
+            }
+        }
+
+        if (gesture.mode === 'sheet') {
+            const offset = Math.max(0, dy);
+            if (!dragRaf) {
+                dragRaf = requestAnimationFrame(() => {
+                    dragRaf = 0;
+                    if (gesture && gesture.mode === 'sheet') {
+                        playerEl.style.transform = `translate3d(0, ${offset.toFixed(1)}px, 0)`;
+                    }
+                });
+            }
+        }
+    }, { passive: true });
+
+    const finishGesture = (event) => {
+        if (!gesture) return;
+        if (dragRaf) {
+            cancelAnimationFrame(dragRaf);
+            dragRaf = 0;
+        }
+        const g = gesture;
+        gesture = null;
+        const touch = event.changedTouches && event.changedTouches[0];
+        const endX = touch ? touch.clientX : g.startX;
+        const endY = touch ? touch.clientY : g.lastY;
+        const dx = endX - g.startX;
+        const dy = endY - g.startY;
+        const dt = Math.max(1, Date.now() - g.startAt);
+
+        if (g.mode === 'sheet') {
+            playerEl.classList.remove('is-dragging');
+            const velocity = dy / dt;
+            if (dy > 88 || (dy > 32 && velocity > 0.52)) {
+                closePlayer();
+            } else {
+                playerEl.style.transform = '';
+            }
+        } else if (g.mode === 'art' && Math.abs(dx) > 54 && dt < 550) {
+            if (dx < 0) nextTrack();
+            else prevTrack();
+        }
+    };
+
+    playerEl.addEventListener('touchend', finishGesture, { passive: true });
+    playerEl.addEventListener('touchcancel', finishGesture, { passive: true });
+}
 
 let searchFrame = 0;
 document.addEventListener('input', (event) => {
@@ -3455,7 +3613,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.29.10';
+const APP_VERSION = '2026.11.30.1';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3491,6 +3649,7 @@ function takeUpdate(manual = false) {
     }
     reloading = true;
     flushState();
+    try { sessionStorage.setItem('bm.booted', '1'); } catch (err) { /* noop */ }
     location.reload();
 }
 
@@ -3578,35 +3737,96 @@ function setupUpdater() {
 }
 
 /* --------------------------------------------------------------------------
-   17 · Start-Choreografie & Init
+   17 · Start-Choreografie & Init (flackerfrei, 0 Canvas-Stall, sofort bereit)
    -------------------------------------------------------------------------- */
-function ensureStylesReady(forceNow = false) {
-    const root = document.documentElement;
-    const sheetEl = document.getElementById('mainStyles');
-    const activate = () => {
-        if (sheetEl && sheetEl.media !== 'all') sheetEl.media = 'all';
-        root.classList.add('css-ready');
-    };
-    if (!sheetEl || forceNow || sheetEl.media === 'all' || sheetEl.sheet) {
-        activate();
-        return;
+function scheduleIdle(task, fallbackMs = 120) {
+    if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(task, { timeout: 600 });
+    } else {
+        window.setTimeout(task, fallbackMs);
     }
-    sheetEl.addEventListener('load', activate, { once: true });
-    sheetEl.addEventListener('error', activate, { once: true });
-    window.setTimeout(activate, 160);
 }
 
-function runBootIntro() {
-    /* Die Retina-Canvas-Animation und das gestufte Stylesheet-/Font-/Warmup-Timing
-       laufen komplett in einer einzigen Schleife in index.html hinter dem opaken Vorhang.
-       Hier melden wir nur die fertig gerenderte Startroute. */
-    window.__bmAppReady = true;
+function scheduleStudioWarmup() {
+    scheduleIdle(() => {
+        warmCoverBitmaps();
+        if (route.name !== 'collections' && dirtyViews.has('collections') && viewEls.collections) {
+            renderCollections();
+            dirtyViews.delete('collections');
+        }
+        scheduleIdle(() => {
+            if (route.name !== 'library' && dirtyViews.has('library') && viewEls.library) {
+                renderLibrary();
+                dirtyViews.delete('library');
+            }
+            scheduleIdle(() => {
+                if (route.name !== 'stats' && dirtyViews.has('stats') && viewEls.stats) {
+                    renderStats();
+                    dirtyViews.delete('stats');
+                }
+                syncPlayer();
+                updateStatsSurfaces();
+            }, 80);
+        }, 80);
+    }, 60);
+}
+
+function revealStudio() {
     const root = document.documentElement;
-    const intro = $('#bootIntro');
-    if (!intro || !root.classList.contains('is-booting')) {
-        ensureStylesReady(true);
-        root.classList.remove('is-booting', 'boot-warm');
-        if (intro) intro.remove();
+    const veil = $('#bootVeil') || $('#bootIntro');
+    let wasBooted = false;
+    try {
+        wasBooted = sessionStorage.getItem('bm.booted') === '1';
+        sessionStorage.setItem('bm.booted', '1');
+    } catch (err) { /* privat */ }
+
+    if (!veil || !root.classList.contains('is-booting')) {
+        root.classList.remove('is-booting');
+        if (veil) veil.remove();
+        scheduleStudioWarmup();
+        return;
+    }
+
+    const bootedAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0;
+    const minHoldMs = wasBooted ? 0 : 120;
+
+    const dissolve = () => {
+        const now = (typeof performance !== 'undefined' && performance.now) ? performance.now() : minHoldMs;
+        const wait = Math.max(0, minHoldMs - Math.max(0, now - bootedAt));
+        const run = () => {
+            const finishFrame = () => {
+                veil.classList.add('is-leaving');
+                scheduleStudioWarmup();
+                window.setTimeout(() => {
+                    veil.remove();
+                    root.classList.remove('is-booting');
+                }, 240);
+            };
+            if (typeof requestAnimationFrame === 'function') {
+                requestAnimationFrame(finishFrame);
+            } else {
+                finishFrame();
+            }
+        };
+        if (wait > 4) window.setTimeout(run, wait);
+        else run();
+    };
+
+    if (document.fonts && typeof document.fonts.load === 'function') {
+        let settled = false;
+        const once = () => {
+            if (settled) return;
+            settled = true;
+            dissolve();
+        };
+        window.setTimeout(once, 110);
+        Promise.all([
+            document.fonts.load('400 15px Inter'),
+            document.fonts.load('600 15px Inter'),
+            document.fonts.load('italic 400 28px "Instrument Serif"')
+        ]).then(once, once);
+    } else {
+        dissolve();
     }
 }
 
@@ -3634,6 +3854,7 @@ function init() {
     }
     const miniSeek = $('.mini-seek');
     if (miniSeek) seekInit(miniSeek, false);
+    initPlayerGestures();
 
     /* Vollbild-Fokus-Modus darf weder selbst scrollen noch Hintergrund-Scroll durchreichen */
     if (focusModeEl) {
@@ -3685,36 +3906,7 @@ function init() {
     updateVolumeUI();
     renderTimer();
     updateSeekUI();
-    runBootIntro();
-
-    /* Cover-Bitmaps im WebKit-MemoryCache pinnen & alle Haupt-Tabs gestaffelt im Hintergrund
-       vorrendern, während die Startanimation läuft -> jeder Tab-Wechsel dauert < 0,5 ms. */
-    const warmStudio = () => {
-        warmCoverBitmaps();
-        if (route.name !== 'collections' && dirtyViews.has('collections') && viewEls.collections) {
-            renderCollections();
-            dirtyViews.delete('collections');
-        }
-        window.setTimeout(() => {
-            if (route.name !== 'library' && dirtyViews.has('library') && viewEls.library) {
-                renderLibrary();
-                dirtyViews.delete('library');
-            }
-            window.setTimeout(() => {
-                if (route.name !== 'stats' && dirtyViews.has('stats') && viewEls.stats) {
-                    renderStats();
-                    dirtyViews.delete('stats');
-                }
-                syncPlayer();
-                updateStatsSurfaces();
-            }, 40);
-        }, 40);
-    };
-    if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(warmStudio);
-    } else {
-        warmStudio();
-    }
+    revealStudio();
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
         window.addEventListener('load', setupUpdater, { once: true });
