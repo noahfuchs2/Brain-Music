@@ -100,8 +100,8 @@
    - Reines #0a0908 (0 Pixel Differenz zu iOS-Splash & Theme-Color)
    - -120px Overscan rundum deckt iOS Safe-Area/Tabbar lückenlos ab
    - Ab Frame 0 fester GPU-Layer (translate3d(0,0,0)), kein Layer-Realloc beim Fade
-   - Marke blendet ab Frame 0 sanft ein (0 ms Verzögerung) — kein spätes Aufpoppen,
-     kein Blitz kurz vor dem Ausblenden
+   - Marke steht ab Frame 0 fest (kein Einblenden): sie ist bereits im
+     System-Splash gezeichnet, der Übergang Splash -> Vorhang bleibt nahtlos
    - Längerer, weicher Cross-Fade (.36s) in die App: öffnet sich ruhig statt ruckartig */
 .boot-veil {
     position: fixed;
@@ -150,22 +150,10 @@ html.is-booting .mini * {
     gap: 14px;
     text-align: center;
     opacity: 1;
-    animation: boot-stage-in .3s ease-out both;
 }
 
 .boot-veil.is-leaving .boot-stage {
-    animation-play-state: paused;
     opacity: 1;
-}
-
-@keyframes boot-stage-in {
-    from {
-        opacity: 0;
-    }
-
-    to {
-        opacity: 1;
-    }
 }
 
 .boot-mark {
@@ -2489,6 +2477,34 @@ body.is-buffering .collection-card.is-playing-ctx .collection-play::after {
 }
 
 .diag .text-btn {
+    margin-top: 8px;
+}
+
+.diag-hint {
+    margin-top: 10px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--text-3);
+}
+
+.diag-area {
+    display: block;
+    width: 100%;
+    min-height: 74px;
+    margin-top: 10px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: rgba(0, 0, 0, .35);
+    color: var(--text-2);
+    font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+    resize: vertical;
+}
+
+.diag-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
     margin-top: 8px;
 }
 

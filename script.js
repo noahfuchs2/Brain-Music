@@ -2015,6 +2015,16 @@ function renderStats() {
             <pre id="diagOut">…</pre>
             <button class="text-btn" data-action="diag-copy">Diagnose kopieren</button>
         </details>
+
+        <details class="diag">
+            <summary>Sicherung</summary>
+            <p class="diag-hint">Playlists, Favoriten und Statistik als Text sichern. Wichtig, bevor du die App vom Home-Bildschirm entfernst — iOS löscht dabei alle App-Daten.</p>
+            <textarea id="backupArea" class="diag-area" spellcheck="false" autocomplete="off" placeholder="Hier erscheint deine Sicherung …"></textarea>
+            <div class="diag-actions">
+                <button class="text-btn" data-action="backup-export">Sicherung erstellen</button>
+                <button class="text-btn" data-action="backup-import">Sicherung einspielen</button>
+            </div>
+        </details>
     `;
 
     fillDiagnostics();
@@ -2688,6 +2698,45 @@ function fillDiagnostics() {
     } catch (err) { add('Cache: nicht lesbar'); }
 }
 
+/* Sicherung: iOS löscht beim Entfernen einer Home-Screen-App alle Web-Daten.
+   Deshalb lassen sich Playlists, Favoriten und Statistik als Text sichern. */
+const BACKUP_KEYS = [LS.playlists, LS.likes, LS.settings, LS.stats, LS.durations, LS.recent, LS.timer];
+
+function buildBackup() {
+    const data = { app: 'brain-music', version: APP_VERSION, exportedAt: new Date().toISOString(), storage: {} };
+    BACKUP_KEYS.forEach((key) => {
+        try {
+            const raw = localStorage.getItem(key);
+            if (raw !== null) data.storage[key] = raw;
+        } catch (err) { /* privater Modus */ }
+    });
+    return JSON.stringify(data);
+}
+
+function applyBackup(text) {
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (err) {
+        return 'Das ist kein gültiger Sicherungstext.';
+    }
+    if (!data || data.app !== 'brain-music' || !data.storage || typeof data.storage !== 'object') {
+        return 'Das ist keine Brain-Music-Sicherung.';
+    }
+    let restored = 0;
+    Object.keys(data.storage).forEach((key) => {
+        if (!BACKUP_KEYS.includes(key)) return;
+        const raw = data.storage[key];
+        if (typeof raw !== 'string') return;
+        try {
+            JSON.parse(raw);
+            localStorage.setItem(key, raw);
+            restored++;
+        } catch (err) { /* defekter Eintrag wird übersprungen */ }
+    });
+    return restored ? `Sicherung eingespielt (${restored} Bereiche). App wird neu geladen …` : 'Die Sicherung enthielt keine passenden Daten.';
+}
+
 /* --------------------------------------------------------------------------
    13 · Events & Aktionen
    -------------------------------------------------------------------------- */
@@ -2879,6 +2928,33 @@ function handleAction(action, el) {
         case 'open-focus':
             openFocusMode();
             return;
+        case 'backup-export': {
+            const area = $('#backupArea');
+            if (!area) return;
+            const json = buildBackup();
+            area.value = json;
+            area.focus();
+            area.select();
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(json)
+                    .then(() => toast('Sicherung erstellt und kopiert', 'i-check'))
+                    .catch(() => toast('Sicherung erstellt — bitte Text kopieren'));
+            } else {
+                toast('Sicherung erstellt — bitte Text kopieren');
+            }
+            return;
+        }
+        case 'backup-import': {
+            const area = $('#backupArea');
+            if (!area || !area.value.trim()) {
+                toast('Bitte zuerst den Sicherungstext einfügen');
+                return;
+            }
+            const message = applyBackup(area.value);
+            toast(message, 'i-check');
+            if (/neu geladen/.test(message)) window.setTimeout(() => location.reload(), 700);
+            return;
+        }
         case 'diag-copy': {
             const out = $('#diagOut');
             const text = out ? out.textContent : '';
@@ -3411,7 +3487,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.5';
+const APP_VERSION = '2026.11.30.6';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
