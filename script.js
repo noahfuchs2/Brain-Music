@@ -3614,7 +3614,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    16 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.2';
+const APP_VERSION = '2026.11.30.3';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3805,45 +3805,75 @@ function decodeActiveRouteAssets() {
     return Promise.all(tasks);
 }
 
+/* Start-Choreografie: ein ruhiger, konstanter Vorhang und ein weicher Cross-Fade
+   in die App. Kurz und knapp:
+   - Frühestens nach BOOT_MIN_MS ausblenden, damit der Vorhang nie „aufblitzt“.
+   - Spätestens nach BOOT_MAX_MS ausblenden, damit ein langsames Netz/Font-Laden
+     nie in einen harten Schnitt (oder den Notnagel-Timer) läuft.
+   - Ausblenden über den GPU-Opacity-Layer (.36s), erst danach den Vorhang entfernen. */
+const BOOT_MIN_MS = 520;
+const BOOT_MAX_MS = 1600;
+const BOOT_FADE_MS = 380;
+let bootRevealed = false;
+
 function revealStudio() {
+    if (bootRevealed) return;
     const root = document.documentElement;
     const veil = $('#bootVeil') || $('#bootIntro');
 
-    if (!veil || !root.classList.contains('is-booting')) {
+    const handOver = () => {
         root.classList.remove('is-booting');
-        if (veil) veil.remove();
         scheduleStudioWarmup();
+    };
+
+    if (!veil || !root.classList.contains('is-booting')) {
+        if (veil) veil.remove();
+        handOver();
         return;
     }
 
-    let settled = false;
     const startDissolve = () => {
-        if (settled) return;
-        settled = true;
+        if (bootRevealed) return;
+        bootRevealed = true;
 
-        const commitAndFade = () => {
-            veil.classList.add('is-leaving');
-            window.setTimeout(() => {
-                veil.remove();
-                root.classList.remove('is-booting');
-                scheduleStudioWarmup();
-            }, 210);
+        let removed = false;
+        let fallbackTimer = 0;
+
+        const finish = () => {
+            if (removed) return;
+            removed = true;
+            window.clearTimeout(fallbackTimer);
+            if (veil.parentNode) veil.remove();
+            handOver();
         };
 
-        /* Zwei aufeinanderfolgende rAFs garantieren, dass WebKit/Blink alle
-           Schriften & dekodierten Cover-Bitmaps hinter dem #0a0908-Vorhang
-           vollständig in GPU-Tiles gerastert hat, bevor der Fade startet. */
+        const onFadeEnd = (event) => {
+            if (event.target === veil && event.propertyName === 'opacity') finish();
+        };
+        veil.addEventListener('transitionend', onFadeEnd);
+        fallbackTimer = window.setTimeout(finish, BOOT_FADE_MS + 180);
+
+        /* Ein rAF genügt: der Vorhanginhalt ist statisch und bereits gerastert,
+           nur der Opacity-Layer wechselt — kein Layer-Realloc, kein Doppel-Paint. */
+        const commitAndFade = () => veil.classList.add('is-leaving');
         if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(() => {
-                requestAnimationFrame(commitAndFade);
-            });
+            requestAnimationFrame(commitAndFade);
         } else {
             commitAndFade();
         }
     };
 
-    window.setTimeout(startDissolve, 650);
-    decodeActiveRouteAssets().then(startDissolve, startDissolve);
+    const delay = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+    /* Erst wenn der Vorhang seine Mindestdauer hatte UND die Route bereit ist
+       (oder die Obergrenze erreicht wurde), weich überblenden. */
+    Promise.all([
+        delay(BOOT_MIN_MS),
+        Promise.race([decodeActiveRouteAssets().catch(() => {}), delay(BOOT_MAX_MS)])
+    ]).then(startDissolve);
+
+    /* Notnagel: verhindert, dass ein hängendes Promise den Vorhang stehen lässt. */
+    window.setTimeout(startDissolve, BOOT_MAX_MS + 900);
 }
 
 function init() {
@@ -3925,7 +3955,9 @@ function init() {
     revealStudio();
 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-        window.addEventListener('load', setupUpdater, { once: true });
+        /* Erst nach dem Reveal im Idle registrieren: kein Netz-/Parsing-Stau,
+           keine Main-Thread-Konkurrenz während Splash-Handover und Cross-Fade. */
+        window.addEventListener('load', () => scheduleIdle(() => setupUpdater(), 400), { once: true });
     }
 }
 

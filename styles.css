@@ -100,7 +100,9 @@
    - Reines #0a0908 (0 Pixel Differenz zu iOS-Splash & Theme-Color)
    - -120px Overscan rundum deckt iOS Safe-Area/Tabbar lückenlos ab
    - Ab Frame 0 fester GPU-Layer (translate3d(0,0,0)), kein Layer-Realloc beim Fade
-   - Kein kurzes Logo-Aufblitzen: Marke blendet erst nach 650 ms bei langsamem Kaltstart ein */
+   - Marke blendet ab Frame 0 sanft ein (0 ms Verzögerung) — kein spätes Aufpoppen,
+     kein Blitz kurz vor dem Ausblenden
+   - Längerer, weicher Cross-Fade (.36s) in die App: öffnet sich ruhig statt ruckartig */
 .boot-veil {
     position: fixed;
     top: -120px;
@@ -122,7 +124,7 @@
     -webkit-backface-visibility: hidden;
     backface-visibility: hidden;
     will-change: opacity;
-    transition: opacity .18s cubic-bezier(.22, 1, .36, 1);
+    transition: opacity .36s cubic-bezier(.22, 1, .36, 1);
 }
 
 .boot-veil.is-leaving {
@@ -147,15 +149,20 @@ html.is-booting .mini * {
     align-items: center;
     gap: 14px;
     text-align: center;
-    opacity: 0;
-    animation: boot-stage-in .35s ease .65s forwards;
+    opacity: 1;
+    animation: boot-stage-in .3s ease-out both;
 }
 
 .boot-veil.is-leaving .boot-stage {
     animation-play-state: paused;
+    opacity: 1;
 }
 
 @keyframes boot-stage-in {
+    from {
+        opacity: 0;
+    }
+
     to {
         opacity: 1;
     }
