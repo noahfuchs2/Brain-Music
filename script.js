@@ -2672,6 +2672,8 @@ function startupDiagnostics() {
     const screenH = safe(() => window.screen.height, 0);
     const firstMatch = matching.length ? matching[0].getAttribute('href') : '';
     const lastMatch = matching.length ? matching[matching.length - 1].getAttribute('href') : '';
+    const lastMedia = matching.length ? matching[matching.length - 1].getAttribute('media') : '';
+    const expected = `(device-width: ${screenW}px) and (device-height: ${screenH}px) and (-webkit-device-pixel-ratio: ${dpr})`;
     const ua = safe(() => navigator.userAgent, '');
     const iosMatch = /OS (\d+)[._](\d+)/.exec(ua);
     const ios = iosMatch ? `${iosMatch[1]}.${iosMatch[2]}` : 'kein iOS';
@@ -2689,6 +2691,8 @@ function startupDiagnostics() {
         `Startbilder: ${links.length} verlinkt, ${matching.length} passen`,
         `Startbild 1. Treffer: ${firstMatch || 'KEINES - iOS zeigt hier Weiss'}`,
         `Startbild letzter Treffer: ${lastMatch || 'KEINES'}`,
+        `Startbild-Media: ${lastMedia || '-'}`,
+        `Erwartete Query: ${expected}`,
         `Seite geladen: ${ms(nav.domContentLoadedEventEnd)}`,
         `Erster Bildaufbau: ${ms(firstPaint)}`,
         `Vorhang weg: ${ms(revealAt)}`
@@ -3500,7 +3504,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.8';
+const APP_VERSION = '2026.11.30.9';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
