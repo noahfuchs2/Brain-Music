@@ -27,7 +27,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 | **Bibliothek** | Echtzeit-Suche, Favoriten- und Genre-Filter, Sortierung nach A–Z / BPM / Beliebtheit |
 | **Player** | Vollbild-Player mit Queue, Shuffle, Repeat (alle/einer), Lautstärke, Seek, Media-Session-Steuerung |
 | **Statistik** | Fokuszeit heute & Woche, Serie, Sessions, Ziel-Editor und direkt abspielbare Top-Titel |
-| **PWA** | Installierbar, Offline-Shell per Service Worker (`v25`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
+| **PWA** | Installierbar, Offline-Shell per Service Worker (`v26`), flackerfreier Start (dunkler iOS-Splash für alle Geräte/Orientierungen) |
 | **A11y** | Tastatursteuerung, ARIA-Rollen, Fokus-Ringe, `prefers-reduced-motion` |
 
 ## Tastatur
@@ -45,7 +45,7 @@ Alternativ jeden anderen statischen Server verwenden (z. B. `npx serve`).
 index.html           App-Shell, persistente View-Container, Icon-Sprite, Player- & Fokus-Overlay
 styles.css           Konsolidiertes, GPU-schonendes Design-System (Tokens, Komponenten, Responsive, A11y)
 script.js            Daten, Playback-Engine, Timer, gecachter Router & Views
-sw.js                Service Worker v25 (App-Shell & Cover gecacht, Audio bleibt im Netz)
+sw.js                Service Worker v26 (App-Shell & Cover gecacht, Audio bleibt im Netz)
 manifest.json        PWA-Manifest
 assets/covers/       Cover der kuratierten Sammlungen (900 × 900)
 assets/covers/thumbs/ Vorschaubilder für Listen & Karten (96 px, 200 px)
@@ -86,7 +86,7 @@ Start automatisch übernommen.
 
 ## Updates
 
-Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v25`) — ohne Datenverlust:
+Die App aktualisiert sich automatisch über den Service Worker (`brain-music-v26`) — ohne Datenverlust:
 
 - **Netzwerk zuerst mit Timeout-Schutz:** Online lädt die App-Shell frisch vom Server; bei
   träger Verbindung greift nach 2,2 Sekunden sofort der lokale Cache.
@@ -142,6 +142,18 @@ Unter **Statistik → Sicherung** lassen sich Playlists, Favoriten, Einstellunge
 als JSON-Text ausgeben und wieder einspielen. Das ist wichtig, bevor die App vom
 Home-Bildschirm entfernt wird: iOS löscht dabei sämtliche Web-Daten der App
 (und damit auch die Startbilder-Konfiguration, die iOS sonst hart cacht).
+
+## Updates auf dem iPhone
+
+Die Update-Pille lebt in der Sidebar — die ist auf dem iPhone ausgeblendet. Deshalb:
+
+- **Sichtbarer Banner** `#updateBanner` über der Tab-Bar („Neue Version bereit · jetzt neu laden"),
+  sobald der Service Worker eine neue Fassung meldet; Tippen lädt neu.
+- **„Nach Update suchen"** (Statistik) prüft jetzt wirklich und lädt bei einem Treffer
+  selbstständig neu (kurze Wartezeit, damit der neue Worker aktiv ist).
+- Der Shell-Cache wird **0,5 s** nach dem Start revalidiert (statt 2,2 s) und zusätzlich
+  beim Wechsel in den Hintergrund (`bm:revalidate`), damit auch ein kurzer Blick in die
+  App den Cache auf den neuen Stand bringt.
 
 ## Start-Diagnose
 

@@ -3506,7 +3506,7 @@ function closeFocusMode() {
 /* --------------------------------------------------------------------------
    15 · Updates (unterbricht niemals laufende Musik oder den App-Start)
    -------------------------------------------------------------------------- */
-const APP_VERSION = '2026.11.30.11';
+const APP_VERSION = '2026.11.30.12';
 const UPDATE_CHECK_MS = 30 * 60 * 1000;
 let updatePending = false;
 let reloading = false;
@@ -3527,6 +3527,10 @@ function flushState() {
 function showUpdateReady() {
     const pill = $('#updatePill');
     if (pill) pill.hidden = false;
+    /* Auf dem iPhone ist die Sidebar ausgeblendet — der Banner ist dort der
+       einzige sichtbare Weg zum Update. */
+    const banner = $('#updateBanner');
+    if (banner) banner.hidden = false;
     const statsLabel = $('#statsVersionLabel');
     if (statsLabel) statsLabel.textContent = 'Neue Version bereit — tippe rechts zum Laden';
 }
@@ -3542,6 +3546,8 @@ function takeUpdate(manual = false) {
     }
     reloading = true;
     flushState();
+    const banner = $('#updateBanner');
+    if (banner) banner.hidden = true;
     location.reload();
 }
 
@@ -3558,6 +3564,13 @@ window.bmCheckUpdate = async () => {
         const found = await requestUpdateCheck();
         if (!found && !updatePending) {
             toast(`Brain Music ist aktuell (${APP_VERSION})`, 'i-check');
+            return;
+        }
+        if (found) {
+            /* Der neue Service Worker aktiviert sich sofort (skipWaiting/claim).
+               Kurz warten, dann neu laden — sonst käme noch der alte Cache. */
+            toast('Neue Version gefunden — wird geladen …', 'i-download', 1600);
+            window.setTimeout(() => takeUpdate(true), 900);
         }
         return;
     }
@@ -3569,6 +3582,12 @@ function setupUpdater() {
     const hadController = !!sw.controller;
     let registration = null;
     let checking = false;
+
+    const revalidateNow = () => {
+        try {
+            if (sw.controller) sw.controller.postMessage({ type: 'bm:revalidate' });
+        } catch (err) { /* noop */ }
+    };
 
     const requestUpdate = () => {
         if (!hadController) return;
@@ -3621,8 +3640,13 @@ function setupUpdater() {
 
             window.setInterval(check, UPDATE_CHECK_MS);
             document.addEventListener('visibilitychange', () => {
-                if (document.visibilityState === 'visible') check();
+                if (document.visibilityState === 'visible') {
+                    check();
+                } else {
+                    revalidateNow();
+                }
             });
+            window.addEventListener('pagehide', revalidateNow);
             window.addEventListener('online', check);
         } catch (err) { /* privat / file:// */ }
     })();

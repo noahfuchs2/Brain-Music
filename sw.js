@@ -1,20 +1,20 @@
 /* Brain Music — Focus Studio
-   Service Worker v25:
+   Service Worker v26:
    - App-Shell in < 1 ms aus memoiertem Cache liefern (0 weißer Lade-Flash)
    - Navigation Preload aktiv für Kaltstarts ohne Cache
    - Verzögerte, atomare Hintergrund-Revalidierung ohne Start-I/O-Konkurrenz
    - Audio-Streams niemals abfangen (Range-Requests/Seeking)
 */
 
-const VERSION = 'brain-music-v25';
+const VERSION = 'brain-music-v26';
 let cacheRef = null;
 const getCache = () => cacheRef || (cacheRef = caches.open(VERSION));
 
 const SHELL = [
     './',
     './index.html',
-    './styles.css?v=25',
-    './script.js?v=25',
+    './styles.css?v=26',
+    './script.js?v=26',
     './manifest.json',
     './assets/fonts/inter-latin-wght-normal.woff2',
     './assets/fonts/inter-latin-ext-wght-normal.woff2',
@@ -135,14 +135,29 @@ let lastNavRevalidateAt = 0;
 
 function deferredRevalidate(requestUrl, isNavigate, cacheKey, prevResponse) {
     const now = Date.now();
-    if (isNavigate && now - lastNavRevalidateAt < 15000) return Promise.resolve();
+    if (isNavigate && now - lastNavRevalidateAt < 4000) return Promise.resolve();
     if (isNavigate) lastNavRevalidateAt = now;
     return new Promise((resolve) => {
         setTimeout(() => {
             revalidateShell(requestUrl, isNavigate, cacheKey, prevResponse).then(resolve, () => resolve());
-        }, 2200);
+        }, 500);
     });
 }
+
+/* Die Seite bittet um sofortige Revalidierung (z. B. beim Wechsel in den
+   Hintergrund) — sonst bliebe der Shell-Cache auf einem kurzen App-Blick alt. */
+self.addEventListener('message', (event) => {
+    if (!event.data || event.data.type !== 'bm:revalidate') return;
+    event.waitUntil((async () => {
+        const cache = await getCache();
+        const cached = await cache.match('./index.html', { ignoreVary: true });
+        const fresh = await revalidateShell('./index.html', true, './index.html', cached);
+        if (fresh && cached) {
+            const [a, b] = await Promise.all([cached.text().catch(() => ''), fresh.clone().text().catch(() => '')]);
+            if (a && b && a !== b) await notifyClients();
+        }
+    })().catch(() => {}));
+});
 
 self.addEventListener('fetch', (event) => {
     const request = event.request;
