@@ -23,9 +23,10 @@
     <link rel="icon" href="assets/icons/favicon.ico">
     <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
     <!-- Dunkle iOS- & iPadOS-Startbilder (#0a0908) gegen den weißen System-Splash.
-         Reihenfolge: exakte Gerätegrößen (Hoch- UND Querformat, mit Breite, Höhe,
-         Pixel-Ratio und Orientierung — fehlt eines davon, ignoriert iOS das Bild),
-         danach generische Fallbacks für unbekannte Geräte/Display-Zoom. -->
+         Nur exakte Gerätegrößen (Hoch- UND Querformat) mit Breite, Höhe, Pixel-Ratio
+         und Orientierung — fehlt eines davon, ignoriert iOS das Bild still. Bewusst
+         OHNE generische Catch-all-Links: die würden als letzter Treffer gewinnen und
+         dann selbst verworfen werden (iOS zeigte dadurch gar keinen Splash). -->
     <link rel="apple-touch-startup-image" href="assets/splash/iphone-640x1136.png" media="(device-width: 320px) and (device-height: 568px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)">
     <link rel="apple-touch-startup-image" href="assets/splash/iphone-960x2079.png" media="(device-width: 320px) and (device-height: 693px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
     <link rel="apple-touch-startup-image" href="assets/splash/iphone-1080x2340.png" media="(device-width: 360px) and (device-height: 780px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)">
@@ -76,10 +77,9 @@
     <link rel="apple-touch-startup-image" href="assets/splash/ipad-1668x2420-landscape.png" media="(device-width: 1210px) and (device-height: 834px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
     <link rel="apple-touch-startup-image" href="assets/splash/ipad-2048x2732-landscape.png" media="(device-width: 1366px) and (device-height: 1024px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
     <link rel="apple-touch-startup-image" href="assets/splash/ipad-2064x2752-landscape.png" media="(device-width: 1376px) and (device-height: 1032px) and (-webkit-device-pixel-ratio: 2) and (orientation: landscape)">
-    <link rel="apple-touch-startup-image" href="assets/splash/generic-phone-portrait-1170x2532.png" media="(orientation: portrait) and (max-device-width: 500px)">
-    <link rel="apple-touch-startup-image" href="assets/splash/generic-phone-landscape-2532x1170.png" media="(orientation: landscape) and (max-device-height: 500px)">
-    <link rel="apple-touch-startup-image" href="assets/splash/generic-tablet-portrait-2048x2732.png" media="(orientation: portrait) and (min-device-width: 501px)">
-    <link rel="apple-touch-startup-image" href="assets/splash/generic-tablet-landscape-2732x2048.png" media="(orientation: landscape) and (min-device-width: 501px)">
+
+
+
     <link rel="preload" href="assets/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="assets/fonts/instrument-serif-latin-400-italic.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="assets/fonts/instrument-serif-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -419,7 +419,7 @@
 
     
 
-    <script src="script.js?v=20" defer></script>
+    <script src="script.js?v=21" defer></script>
 </body>
 
 </html>
